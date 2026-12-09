@@ -5,6 +5,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.5.2] - 2026-12-09
+
 ### Added
 - **Return an away operator to the roster.** The story can send an operator away (Luco, for one), keeping them in the save's away list
   (`AwayCharacters`) until a field task brings them back. When that never happens they show nowhere in the game or the editor. Personnel
@@ -472,7 +474,8 @@ The test suite runs in CI on Python 3.10-3.14. A game update may change the save
 ### Known limitations
 - Windows only. No Medbay/injury editing, no adding items or abilities, no computed combat stats.
 
-[Unreleased]: https://github.com/starmast/zero-company-save-editor/compare/v1.5.1...HEAD
+[Unreleased]: https://github.com/starmast/zero-company-save-editor/compare/v1.5.2...HEAD
+[1.5.2]: https://github.com/starmast/zero-company-save-editor/compare/v1.5.1...v1.5.2
 [1.5.1]: https://github.com/starmast/zero-company-save-editor/compare/v1.5.0...v1.5.1
 [1.5.0]: https://github.com/starmast/zero-company-save-editor/compare/v1.4.1...v1.5.0
 [1.4.1]: https://github.com/starmast/zero-company-save-editor/compare/v1.4.0...v1.4.1
