@@ -223,6 +223,23 @@ public class ServiceGuardTests : IDisposable
         Assert.Throws<SaveFormatException>(() => SaveContainer.Load(ms.ToArray()));
     }
 
+    [Fact]
+    public void A_save_entry_past_64_MB_still_loads()
+    {
+        // late campaigns unpack past 64 MB (issue #35: a 6 MB file holding ~58 MB of GVAS, and bigger ones refused)
+        const int mb = 100;
+        using var ms = new MemoryStream();
+        using (var z = new System.IO.Compression.ZipArchive(ms, System.IO.Compression.ZipArchiveMode.Create, leaveOpen: true))
+        {
+            using var s = z.CreateEntry("SaveGame", System.IO.Compression.CompressionLevel.Fastest).Open();
+            s.Write("GVAS"u8);
+            var zeros = new byte[1 << 20];
+            for (int i = 0; i < mb; i++) s.Write(zeros);
+        }
+        var c = SaveContainer.Load(ms.ToArray());
+        Assert.Equal(4 + (mb << 20), c.Gvas.Length);
+    }
+
     // ---------------------------------------------------------------- structural refusals
     [SkippableFact]
     public void Verifier_refuses_a_file_whose_metadata_sizes_were_not_synced()
