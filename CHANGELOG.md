@@ -5,6 +5,18 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- **Return an away operator to the roster.** The story can send an operator away (Luco, for one), keeping them in the save's away list
+  (`AwayCharacters`) until a field task brings them back. When that never happens they show nowhere in the game or the editor. Personnel
+  now lists them under **Away** with **Return to roster**, which takes them off the away list and puts them back on the roster as the last
+  operator, with their abilities, bonds and gear as they were. On the command line: `zc edit do <save> return <operator>`. A full
+  roster refuses it; raise Roster capacity on the Command screen and save first. (#34)
+
+### Fixed
+- **Large saves open again.** The editor refused any save whose game data unpacks past 64 MB ("zip entry SaveGame is too large"),
+  which a long campaign reaches at about a 6 MB save file because the data packs about 20 to 1. The limit, kept only to refuse
+  damaged or hostile files, is now 512 MB. (#35)
+
 ## [1.5.1] - 2026-11-27
 
 ### Fixed

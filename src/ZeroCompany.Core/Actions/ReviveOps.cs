@@ -38,7 +38,57 @@ public static class ReviveOps
     public static List<string> RosterOrder(GvasFile g) =>
         (Node(g, "Roster").Children ?? new List<GvasNode>()).Select(e => g.GuidHex(e)).ToList();
 
+    static string RosterFull(int cap) =>
+        $"the roster is full ({cap}); raise Roster capacity (Command screen, or progression.roster_cap) and save, then try again";
+
     public static int StrategyTurn(GvasFile g) => (int)g.GetInt(Node(g, "StrategyTurn"));
+
+    /// <summary>
+    /// Operators the story has sent away (StrategyData.AwayCharacters), such as Luco during his arc. An away operator keeps
+    /// their character record, recruited turn, focus and bonds but is left out of the roster, so the game shows them nowhere
+    /// until a story task brings them back. Older saves have no such list: empty.
+    /// </summary>
+    public static List<string> AwayGuids(GvasFile g)
+    {
+        var sd = g.StrategyDataOrNull();
+        var arr = sd == null ? null : g.Child(sd, "AwayCharacters");
+        return (arr?.Children ?? new List<GvasNode>()).Select(e => g.GuidHex(e)).ToList();
+    }
+
+    /// <summary>
+    /// Bring an away operator back to the roster: drop them from AwayCharacters and append them to Roster (and to
+    /// CharacterIDsToRecruitedTurns if they are somehow missing there). Nothing else differs between an away operator and a
+    /// rostered one; story facts of the arc that sent them away are left as they are.
+    /// </summary>
+    public static GvasFile ReturnAway(GvasFile g, string guid, int? maxRoster, CutInfo cut)
+    {
+        guid = guid.ToUpperInvariant();
+        var away = AwayGuids(g);
+        if (!away.Contains(guid)) throw new GvasException("operator is not away");
+        if (RosterOrder(g).Contains(guid)) throw new GvasException("operator is already on the roster");
+        if (DeadGuids(g).Contains(guid)) throw new GvasException("operator is among the fallen");
+        if (maxRoster != null && RosterOrder(g).Count >= maxRoster) throw new GvasException(RosterFull(maxRoster.Value));
+        if (!MedbayOps.Characters(g).ContainsKey(guid)) throw new GvasException("no saved character data for this operator");
+        int turn = StrategyTurn(g);
+
+        var arr = Node(g, "AwayCharacters");
+        int idx = away.IndexOf(guid);
+        var raw = g.Slice(arr.Children![idx].Start, arr.Children[idx].End);
+        cut.Prefixes.Add(PathKey.Of(GvasFile.PathOf(arr)));
+        g = g.ArrayRemoveElement(arr, idx);
+
+        arr = Node(g, "Roster");
+        cut.Prefixes.Add(PathKey.Of(GvasFile.PathOf(arr)));
+        g = g.ArrayAppendRaw(arr, raw);
+        if (!RecruitedMap(g).ContainsKey(guid))
+        {
+            var mp = Node(g, "CharacterIDsToRecruitedTurns");
+            cut.Prefixes.Add(PathKey.Of(GvasFile.PathOf(mp)));
+            g = g.MapAppendRaw(mp, raw.Concat(BitConverter.GetBytes(turn)).ToArray());
+        }
+        cut.Returned.Add(guid);
+        return g;
+    }
 
     /// <summary>Bring <paramref name="guid"/> back from the fallen.</summary>
     public static GvasFile Revive(GvasFile g, string guid, int? maxRoster, CutInfo cut, ISet<string> touched)
@@ -47,7 +97,7 @@ public static class ReviveOps
         var dead = DeadGuids(g);
         if (!dead.Contains(guid)) throw new GvasException("operator is not among the fallen");
         if (RosterOrder(g).Contains(guid)) throw new GvasException("operator is already on the roster");
-        if (maxRoster != null && RosterOrder(g).Count >= maxRoster) throw new GvasException($"the roster is full ({maxRoster})");
+        if (maxRoster != null && RosterOrder(g).Count >= maxRoster) throw new GvasException(RosterFull(maxRoster.Value));
         if (!MedbayOps.Characters(g).ContainsKey(guid)) throw new GvasException("no saved character data for this operator");
         int turn = StrategyTurn(g);
 

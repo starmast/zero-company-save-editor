@@ -101,6 +101,8 @@ public sealed class OperatorView
     public string Name { get; init; } = "";
     public string Role { get; init; } = "";
     public bool Dead { get; init; }
+    /// <summary>Sent away by the story (StrategyData.AwayCharacters) and not on the roster.</summary>
+    public bool Away { get; init; }
     public long Injuries { get; init; }
     public bool HasPortrait { get; init; }
     public FocusView? Focus { get; init; }
@@ -114,6 +116,8 @@ public sealed class PersonnelView
 {
     public List<OperatorView> Roster { get; init; } = new();
     public List<OperatorView> Memorial { get; init; } = new();
+    /// <summary>Operators the story sent away and who are not on the roster (they can be brought back).</summary>
+    public List<OperatorView> Away { get; init; } = new();
     public double CrossTrainingTotal { get; init; }
     public string[] BondWords { get; init; } = Array.Empty<string>();
 }

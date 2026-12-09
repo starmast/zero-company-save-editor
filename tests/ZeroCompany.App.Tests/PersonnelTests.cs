@@ -323,4 +323,35 @@ public class PersonnelTests
         Assert.Contains(view.Roster, o => o.Guid == dead.Guid);
         Assert.DoesNotContain(view.Memorial, o => o.Guid == dead.Guid);
     }
+
+    [SkippableFact]
+    public void An_away_operator_is_listed_and_can_be_returned_to_the_roster()
+    {
+        using var rig = Open("personnel");
+        var open = rig.Main.Session.Current!;
+        var away = open.View.Personnel.Away.FirstOrDefault();
+        Skip.If(away == null, "nobody is away in the sample save");
+        Assert.DoesNotContain(open.View.Personnel.Roster, o => o.Guid == away!.Guid);
+        // a full roster refuses the return, so make room first (as the hint in the panel says)
+        if (open.View.Command.Progression.GetValueOrDefault("roster_cap") is { } cap && cap.Value <= open.View.Personnel.Roster.Count)
+        {
+            rig.Main.Session.Pending.SetEdit(cap, open.View.Personnel.Roster.Count + 1);
+            Headless.RunAsync(() => rig.Main.ApplyAsync(copy: false, force: false)).GetAwaiter().GetResult();
+            Assert.Equal("ok", rig.Main.BannerKind);
+        }
+        Headless.Run(() => rig.Main.Navigate("personnel", away!.Guid, "overview"));
+        var vm = Vm(rig);
+        Assert.True(vm.SelectedIsAway);
+        Assert.False(vm.SelectedIsLive);
+        Assert.Contains(vm.Away, c => c.Guid == away.Guid);
+        Assert.NotNull(vm.ReturnToggle);
+        Headless.Run(() => vm.ReturnToggle!.Command.Execute(null));
+        Assert.Contains(away.Guid, rig.Main.Session.Pending.Returns);
+        Assert.Equal(away.Guid, rig.Main.Session.Pending.RosterOrder(rig.Main.Session.Current!.View).Last());
+        Headless.RunAsync(() => rig.Main.ApplyAsync(copy: false, force: false)).GetAwaiter().GetResult();
+        Assert.Equal("ok", rig.Main.BannerKind);
+        var view = rig.Main.Session.Current!.View.Personnel;
+        Assert.Equal(away.Guid, view.Roster.Last().Guid);
+        Assert.DoesNotContain(view.Away, o => o.Guid == away.Guid);
+    }
 }

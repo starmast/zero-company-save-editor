@@ -1,0 +1,112 @@
+using ZeroCompany.Core.Actions;
+using ZeroCompany.Core.Gvas;
+using ZeroCompany.Core.Save;
+using static ZeroCompany.Tests.Synth;
+
+namespace ZeroCompany.Tests;
+
+/// <summary>
+/// Operators the story sent away (StrategyData.AwayCharacters, issue #34: Luco stayed away after his return task finished). They
+/// keep their record and recruited turn but are on no list the game shows; returning one moves them from AwayCharacters to the roster.
+/// </summary>
+public class AwayTests
+{
+    const string A = "0000000A0000000A0000000A0000000A", B = "0000000B0000000B0000000B0000000B";
+    const string Luco = "688174CE32653988B826DB7963470756", Fallen = "0000000D0000000D0000000D0000000D";
+
+    static byte[] G(string hex)
+    {
+        // GuidHex prints four little-endian uint32s; write them back the same way
+        var b = new byte[16];
+        for (int i = 0; i < 4; i++) BitConverter.GetBytes(Convert.ToUInt32(hex.Substring(8 * i, 8), 16)).CopyTo(b, 4 * i);
+        return b;
+    }
+
+    static byte[] GuidArray(string name, params string[] guids) =>
+        Prop(name, Tn("ArrayProperty", Tn("StructProperty", Tn("Guid"))), Cat(I32(guids.Length), Cat(guids.Select(G).ToArray())));
+
+    static byte[] TurnMap(string name, params (string Guid, int Turn)[] entries) =>
+        Prop(name, Tn("MapProperty", Tn("StructProperty", Tn("Guid")), Tn("IntProperty")),
+            Cat(I32(0), I32(entries.Length), Cat(entries.Select(e => Cat(G(e.Guid), I32(e.Turn))).ToArray())));
+
+    /// <summary>A save with roster A, B; Luco away (recruited turn 16); <paramref name="fallen"/> dead; character records for everyone.</summary>
+    static GvasFile Save(bool withAwayList = true, bool lucoRecruited = true, bool lucoRecord = true)
+    {
+        var recruited = new List<(string, int)> { (A, 1), (B, 2) };
+        if (lucoRecruited) recruited.Add((Luco, 16));
+        var strategy = StructProp("StrategyData", Cat(
+            IntProp("StrategyTurn", 50),
+            GuidArray("Roster", A, B),
+            GuidArray("DeadCharacters", Fallen),
+            withAwayList ? GuidArray("AwayCharacters", Luco) : Array.Empty<byte>(),
+            TurnMap("CharacterIDsToDiedTurns", (Fallen, 30)),
+            TurnMap("CharacterIDsToRecruitedTurns", recruited.ToArray())));
+        var who = new List<string> { A, B, Fallen };
+        if (lucoRecord) who.Add(Luco);
+        var chars = StructProp("CharacterDataWrapper", NestedArchive("ArchiveBytes", Cat(
+            GuidArray("CharacterGuids", who.ToArray()),
+            StructArray("ObjectWrappers", who.Select((_, i) => IntProp("Index", i))))), "ObjectWrapper");
+        var gi = StructProp("GameInstanceSaveGameWrapper", NestedArchive("ArchiveBytes", Cat(strategy, chars)), "ObjectWrapper");
+        return new GvasFile(Gvas(gi));
+    }
+
+    static List<string> Away(GvasFile g) => ReviveOps.AwayGuids(g);
+
+    [Fact]
+    public void An_away_operator_returns_to_the_end_of_the_roster()
+    {
+        var g = Save();
+        Assert.Equal(new[] { Luco }, Away(g));
+        var cut = new CutInfo();
+        var g2 = new GvasFile(ReviveOps.ReturnAway(g, Luco.ToLowerInvariant(), 25, cut).Data);    // reparse what would be written
+
+        Assert.Empty(Away(g2));
+        Assert.Equal(new[] { A, B, Luco }, ReviveOps.RosterOrder(g2));
+        Assert.Equal(16, ReviveOps.RecruitedMap(g2)[Luco]);                     // the original recruited turn is kept
+        Assert.Equal(3, ReviveOps.RecruitedMap(g2).Count);
+        Assert.Equal(new[] { Fallen }, ReviveOps.DeadGuids(g2));                 // the fallen are not touched
+        Assert.Equal(new[] { Luco }, cut.Returned);
+    }
+
+    [Fact]
+    public void A_missing_recruited_turn_is_recorded_as_the_current_turn()
+    {
+        var g2 = new GvasFile(ReviveOps.ReturnAway(Save(lucoRecruited: false), Luco, null, new CutInfo()).Data);
+        Assert.Equal(50, ReviveOps.RecruitedMap(g2)[Luco]);
+    }
+
+    [Fact]
+    public void Returning_is_refused_when_it_cannot_be_done_cleanly()
+    {
+        var g = Save();
+        Assert.Contains("not away", Assert.Throws<GvasException>(() => ReviveOps.ReturnAway(g, A, null, new CutInfo())).Message);
+        Assert.Contains("not away", Assert.Throws<GvasException>(() => ReviveOps.ReturnAway(g, Fallen, null, new CutInfo())).Message);
+        var full = Assert.Throws<GvasException>(() => ReviveOps.ReturnAway(g, Luco, 2, new CutInfo())).Message;
+        Assert.Contains("roster is full (2)", full);
+        Assert.Contains("Roster capacity", full);
+        Assert.Contains("no saved character data",
+            Assert.Throws<GvasException>(() => ReviveOps.ReturnAway(Save(lucoRecord: false), Luco, null, new CutInfo())).Message);
+    }
+
+    [Fact]
+    public void A_save_without_an_away_list_has_nobody_away()
+    {
+        var g = Save(withAwayList: false);
+        Assert.Empty(Away(g));
+        Assert.Throws<GvasException>(() => ReviveOps.ReturnAway(g, Luco, null, new CutInfo()));
+    }
+
+    [Fact]
+    public void A_queued_return_joins_the_roster_order_after_queued_revives()
+    {
+        var p = new PendingChanges();
+        p.ToggleReturn("L");
+        p.ToggleRevive("D");
+        var actions = p.BuildActions(new UpgradeList());
+        Assert.Equal(2, p.ActionCount);
+        Assert.IsType<SaveAction.ReviveOperator>(actions[0]);
+        Assert.Equal(new SaveAction.ReturnOperator("L"), actions[1]);
+        p.ToggleReturn("L");
+        Assert.Equal(1, p.ActionCount);
+    }
+}

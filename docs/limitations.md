@@ -50,6 +50,9 @@
   was built by comparing a fallen operator with the living roster, not from a save the game wrote itself. A returning operator
   has no bonds with anyone recruited after their death and none of the roster's permanent health progression, so their Health
   can read lower than the others'.
+- **Return to roster** (an operator the story sent away) only moves them from the save's away list to the roster; the facts of the
+  story arc that sent them away are left as they were, so that arc may still read as unfinished. It was built from a save where the
+  return task had finished without bringing the operator back, not from one the game wrote after a return.
 - Linux and macOS are less tested than Windows ([platforms.md](platforms.md)).
 
 ## Combat tab

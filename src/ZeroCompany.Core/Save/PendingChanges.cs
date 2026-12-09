@@ -17,7 +17,7 @@ public sealed class PendingChanges
     readonly HashSet<string> _noLink = new();
     readonly Dictionary<string, FieldRef> _links = new();             // field id -> the field that follows it (unspent focus -> total focus)
     readonly Dictionary<string, double> _linkedDelta = new();         // field id -> how far its edits have moved the field that follows it
-    readonly List<string> _starts = new(), _expedites = new(), _heals = new(), _treeFixes = new(), _revives = new();
+    readonly List<string> _starts = new(), _expedites = new(), _heals = new(), _treeFixes = new(), _revives = new(), _returns = new();
     readonly Dictionary<string, string> _coil = new();
     readonly Dictionary<(string Kind, int Tier), int> _market = new();                      // Den: (mods/utility, tier) -> items per Black Market refresh
     readonly Dictionary<(string Guid, string Type, int Slot), string?> _equips = new();             // Personnel: (operator, utility|mod, slot) -> item guid to hold (null = empty)
@@ -68,6 +68,8 @@ public sealed class PendingChanges
     public IReadOnlyList<string> Heals => _heals;
     public IReadOnlyList<string> TreeFixes => _treeFixes;
     public IReadOnlyList<string> Revives => _revives;
+    /// <summary>Operators queued to come back from AwayCharacters (sent away by the story).</summary>
+    public IReadOnlyList<string> Returns => _returns;
     public IReadOnlyDictionary<(string Guid, string Tag), int> Grants => _grants;
     public IReadOnlySet<(string Guid, string Trait)> Traits => _traits;
     public IReadOnlySet<(string Guid, string Stat)> Stats => _stats;
@@ -99,7 +101,7 @@ public sealed class PendingChanges
 
     public int Count => _edits.Count + ActionCount;
 
-    public int ActionCount => _starts.Count + _expedites.Count + _heals.Count + _revives.Count + _treeFixes.Count + _grants.Count + _traits.Count + _stats.Count +_weaponCopies.Count + _equips.Count + _gearSlots.Count + _market.Count
+    public int ActionCount => _starts.Count + _expedites.Count + _heals.Count + _revives.Count + _returns.Count + _treeFixes.Count + _grants.Count + _traits.Count + _stats.Count +_weaponCopies.Count + _equips.Count + _gearSlots.Count + _market.Count
                               + _options.Count + _coil.Count + (RosterOrderOverride != null ? 1 : 0)
                               + _dead.Count + _effectRemovals.Count + _effectCopies.Count + _objectives.Count + _teams.Count + _groups.Count + _triggers.Count + _spawnSet.Count + _turn.Count + _round.Count + _squadAdds.Count + _itemAdds.Count + _missionSets.Count + _operationAges.Count + _zoneClaims.Count + _profileAdds.Count + _missionTurns.Count + _missionCrisis.Count + _sceneryRestores.Count + _sceneryDestroys.Count;
 
@@ -142,7 +144,7 @@ public sealed class PendingChanges
     {
         _links.Clear();
         if (save == null) return;
-        foreach (var op in save.View.Personnel.Roster.Concat(save.View.Personnel.Memorial))
+        foreach (var op in save.View.Personnel.Roster.Concat(save.View.Personnel.Memorial).Concat(save.View.Personnel.Away))
             if (op.Focus is { TotalRef: { } total } focus) AddLink(focus.Id, total);
     }
 
@@ -198,7 +200,7 @@ public sealed class PendingChanges
     public void Clear()
     {
         _edits.Clear(); _noLink.Clear(); _linkedDelta.Clear(); _starts.Clear(); _expedites.Clear(); _heals.Clear();
-        _revives.Clear(); _treeFixes.Clear(); _grants.Clear(); _traits.Clear(); _stats.Clear();_weaponCopies.Clear(); _equips.Clear(); _gearSlots.Clear(); _market.Clear(); _options.Clear(); _coil.Clear(); RosterOrderOverride = null;
+        _revives.Clear(); _returns.Clear(); _treeFixes.Clear(); _grants.Clear(); _traits.Clear(); _stats.Clear();_weaponCopies.Clear(); _equips.Clear(); _gearSlots.Clear(); _market.Clear(); _options.Clear(); _coil.Clear(); RosterOrderOverride = null;
         _dead.Clear(); _effectRemovals.Clear(); _effectCopies.Clear(); _objectives.Clear(); _teams.Clear(); _groups.Clear(); _triggers.Clear(); _spawnSet.Clear(); _turn.Clear(); _round.Clear(); _squadAdds.Clear(); _itemAdds.Clear(); _missionSets.Clear(); _operationAges.Clear(); _zoneClaims.Clear(); _profileAdds.Clear(); _missionTurns.Clear(); _missionCrisis.Clear(); _sceneryRestores.Clear(); _sceneryDestroys.Clear();
     }
 
@@ -288,12 +290,23 @@ public sealed class PendingChanges
     public void ToggleRevive(string guid, bool? on = null)
     {
         Toggle(_revives, guid, on);
-        if (!_revives.Contains(guid) && RosterOrderOverride != null)        // an operator who stays fallen has no place in the roster
+        DropFromOverride(_revives, guid);
+        Raise();
+    }
+    /// <summary>Queue bringing an operator the story sent away back to the roster, or take it back out of the queue.</summary>
+    public void ToggleReturn(string guid, bool? on = null)
+    {
+        Toggle(_returns, guid, on);
+        DropFromOverride(_returns, guid);
+        Raise();
+    }
+    void DropFromOverride(List<string> queue, string guid)
+    {
+        if (!queue.Contains(guid) && RosterOrderOverride != null)        // an operator who stays fallen (or away) has no place in the roster
         {
             var order = RosterOrderOverride.Where(g => g != guid).ToList();
             RosterOrderOverride = IsDefaultOrder(order) ? null : order;
         }
-        Raise();
     }
 
     /// <summary>Queue many upgrade starts / expedites at once (one change notification).</summary>
@@ -400,20 +413,23 @@ public sealed class PendingChanges
     // ---- roster order ----------------------------------------------------------------
     IReadOnlyList<string> _liveRoster = Array.Empty<string>();          // the saved roster, as of the last reorder
 
-    /// <summary>The order a write produces with no reorder: the saved roster, then the queued revives.</summary>
-    bool IsDefaultOrder(IEnumerable<string> order) => order.SequenceEqual(_liveRoster.Concat(_revives));
+    /// <summary>Operators queued to join the roster, in the order a write appends them: revives, then returns.</summary>
+    IEnumerable<string> Joining => _revives.Concat(_returns);
+
+    /// <summary>The order a write produces with no reorder: the saved roster, then the queued revives and returns.</summary>
+    bool IsDefaultOrder(IEnumerable<string> order) => order.SequenceEqual(_liveRoster.Concat(Joining));
 
     /// <summary>The pending order with any revive queued after it was made added at the end (what the writer needs).</summary>
     IReadOnlyList<string>? FullOverride() =>
-        RosterOrderOverride?.Concat(_revives.Where(g => !RosterOrderOverride.Contains(g))).ToList();
+        RosterOrderOverride?.Concat(Joining.Where(g => !RosterOrderOverride.Contains(g))).ToList();
 
     /// <summary>
-    /// The roster as it will be written: the pending order, else the saved one, with operators queued to come back from the Memorial at
+    /// The roster as it will be written: the pending order, else the saved one, with operators queued to come back from the Memorial or from away at
     /// the end (where the game, and a revive, put a returning operator) unless the pending order already places them.
     /// </summary>
     public IReadOnlyList<string> RosterOrder(SaveView view)
     {
-        return FullOverride() ?? view.Personnel.Roster.Select(o => o.Guid).Concat(_revives).ToList();
+        return FullOverride() ?? view.Personnel.Roster.Select(o => o.Guid).Concat(Joining).ToList();
     }
 
     void SetRosterOrder(IReadOnlyList<string> order, SaveView view)
@@ -457,6 +473,7 @@ public sealed class PendingChanges
         @out.AddRange(_heals.Select(g => (SaveAction)new SaveAction.HealOperator(g)));
         @out.AddRange(_treeFixes.Select(g => (SaveAction)new SaveAction.CompleteFocusTree(g)));
         @out.AddRange(_revives.Select(g => (SaveAction)new SaveAction.ReviveOperator(g)));
+        @out.AddRange(_returns.Select(g => (SaveAction)new SaveAction.ReturnOperator(g)));
         @out.AddRange(_market.OrderBy(kv => kv.Key.Kind, StringComparer.Ordinal).ThenBy(kv => kv.Key.Tier)
                              .Select(kv => (SaveAction)new SaveAction.SetMarketTable(kv.Key.Kind, kv.Key.Tier, kv.Value)));
         @out.AddRange(_gearSlots.OrderBy(kv => kv.Key, StringComparer.Ordinal).Select(kv => (SaveAction)new SaveAction.SetGearSlots(kv.Key, kv.Value)));
@@ -516,7 +533,7 @@ public sealed class PendingChanges
             else @out.Add(new PendingLine("Raw", id, null, to, null));
         }
         var v = save.View;
-        string Op(string guid) => v.Personnel.Roster.Concat(v.Personnel.Memorial).FirstOrDefault(o => o.Guid == guid)?.Name ?? "operator";
+        string Op(string guid) => v.Personnel.Roster.Concat(v.Personnel.Memorial).Concat(v.Personnel.Away).FirstOrDefault(o => o.Guid == guid)?.Name ?? "operator";
         string AbilityLabel(string tag) => Naming.Ability(save.Model.Db, tag);
         foreach (var id in _starts)
         {
@@ -548,6 +565,7 @@ public sealed class PendingChanges
         foreach (var g in _heals) @out.Add(new PendingLine("Medbay", "", null, null, $"Heal {Op(g)} (free, instant)"));
         foreach (var g in _treeFixes) @out.Add(new PendingLine("Personnel", "", null, null, $"Complete focus tree: {Op(g)}"));
         foreach (var g in _revives) @out.Add(new PendingLine("Personnel", "", null, null, $"Bring back {Op(g)} from the Memorial"));
+        foreach (var g in _returns) @out.Add(new PendingLine("Personnel", "", null, null, $"Return {Op(g)} to the roster (sent away)"));
         foreach (var ((kind, tier), n) in _market.OrderBy(kv => kv.Key.Kind, StringComparer.Ordinal).ThenBy(kv => kv.Key.Tier))
             @out.Add(new PendingLine("Den", "", null, null, $"Black Market rolls {n} {MarketOps.Quality(tier)} {(kind == "mods" ? "weapon mod" : "utility")} item{(n == 1 ? "" : "s")} per refresh"));
         foreach (var (type, n) in _gearSlots.OrderBy(kv => kv.Key, StringComparer.Ordinal))

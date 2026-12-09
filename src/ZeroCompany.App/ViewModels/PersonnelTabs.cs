@@ -61,7 +61,7 @@ public sealed partial class OverviewTabViewModel : PersonnelTabViewModel
         _fields = new FieldSet(_pending);
         Name = op.Name;
         Face = face;
-        RoleLine = op.Dead ? "Fallen · Memorial" : string.IsNullOrEmpty(op.Role) ? "Operator" : op.Role;
+        RoleLine = op.Dead ? "Fallen · Memorial" : op.Away ? "Away · off the roster" : string.IsNullOrEmpty(op.Role) ? "Operator" : op.Role;
         InjuredLine = op.Injuries != 0 && !op.Dead ? $"Injured ({op.Injuries})" : "";
         _focus = op.Focus;
         if (op.Focus != null) Unspent = _fields.Make(op.Focus, 0, "Unspent focus points");

@@ -169,7 +169,7 @@ public static class ViewBuilder
             };
         return new OperatorView
         {
-            Guid = g, Name = op.Name, Role = op.Role, Dead = op.Dead, Injuries = op.Injuries,
+            Guid = g, Name = op.Name, Role = op.Role, Dead = op.Dead, Away = op.Away && !m.Roster.Contains(g), Injuries = op.Injuries,
             HasPortrait = portraits.Contains(g),
             Focus = focus,
             Abilities = op.Abilities.Select(a => new AbilityView
@@ -191,10 +191,12 @@ public static class ViewBuilder
         var ops = m.Roster.Where(g => m.Operators.ContainsKey(g) && !m.Dead.Contains(g))
                           .Select(g => Operator(m, m.Operators[g], portraits)).ToList();
         var memorial = m.Operators.Keys.Where(m.Dead.Contains).Select(g => Operator(m, m.Operators[g], portraits)).ToList();
+        var away = m.Operators.Keys.Where(g => m.Away.Contains(g) && !m.Dead.Contains(g) && !m.Roster.Contains(g))
+                                   .Select(g => Operator(m, m.Operators[g], portraits)).ToList();
         var gaps = FocusOps.Incomplete(m.G);
-        foreach (var o in ops.Concat(memorial)) o.TreeIncomplete = gaps.ContainsKey(o.Guid);
+        foreach (var o in ops.Concat(memorial).Concat(away)) o.TreeIncomplete = gaps.ContainsKey(o.Guid);
         double crossTotal = m.BondRows.Where(b => b.Cross != null).Sum(b => b.Cross!.Value);
-        return new PersonnelView { Roster = ops, Memorial = memorial, CrossTrainingTotal = crossTotal, BondWords = BondWords };
+        return new PersonnelView { Roster = ops, Memorial = memorial, Away = away, CrossTrainingTotal = crossTotal, BondWords = BondWords };
     }
 
     // -------------------------------------------------------------------- medbay
@@ -211,7 +213,7 @@ public static class ViewBuilder
     {
         var g = m.G;
         int F(string name) => (int)Math.Round(m.Fact(name, 0));
-        var injured = m.Operators.Values.Where(op => op.Injuries != 0 && !op.Dead)
+        var injured = m.Operators.Values.Where(op => op.Injuries != 0 && !op.Dead && !op.Away)
             .Select(op => new InjuredView { Guid = op.Guid, Name = op.Name, Injuries = op.Injuries, HasPortrait = portraits.Contains(op.Guid) })
             .OrderBy(x => x.Name, Ord).ToList();
 

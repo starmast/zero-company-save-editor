@@ -65,6 +65,7 @@ the roster order; the game's own strip and mission select follow it.
 - **Complete tree** - shown when an operator (such as the tutorial operator) is missing the higher tiers of some abilities.
   It copies them from another operator who has the same abilities.
 - **Memorial** - a fallen operator's page has **Bring back**, which returns them to the roster ([limits](limitations.md)).
+- **Away** - an operator the story sent away and never brought back (they are on no list in the game) has **Return to roster** ([limits](limitations.md)).
 
 ## Upgrades
 ![Upgrades screen](screenshots/upgrades.png)
