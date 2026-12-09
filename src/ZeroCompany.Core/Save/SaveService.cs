@@ -306,6 +306,7 @@ public sealed class SaveService
         // 3) structural actions (change sizes; every ancestor size is fixed up)
         var expected = new HashSet<string>(writes.Values.Select(w => PathKey.Of(GvasFile.PathOf(w.Node))));
         var cut = new CutInfo();
+        _rosterCap = RosterCap(c, patched);                   // as written: a capacity raised in this write makes room for a revive or return
         if (actions.Count > 0) patched = RunActions(c, patched, actions, expected, cut);
         var newGvas = patched.ToBytes();
         bool structural = newGvas.Length != c.Container.Gvas.Length;
@@ -644,12 +645,22 @@ public sealed class SaveService
         var model = c.Model;
         if (!model.Operators.TryGetValue(guid, out var op) || !model.Dead.Contains(guid))
             throw new EditException("That operator is not among the fallen; re-open the save.");
-        int cap = (int)Math.Round(model.Fact("Facts.Values.MaximumRosterCount", 0));
-        try { g = ReviveOps.Revive(g, guid, cap == 0 ? null : cap, cut, touched); }
+        try { g = ReviveOps.Revive(g, guid, _rosterCap, cut, touched); }
         catch (GvasException e) { throw new EditException($"{op.Name}: {e.Message}", e); }
         try { g = CompleteFocus(c, g, guid, cut); }                    // a returning operator gets a complete focus tree too
         catch (EditException) { }
         return g;
+    }
+
+    int? _rosterCap;
+
+    /// <summary>Roster capacity after the scalar edits (read before any structural action moves offsets), or null when the save has none.</summary>
+    static int? RosterCap(OpenSave c, GvasFile scalarsPatched)
+    {
+        if (c.Model.Prog.GetValueOrDefault("roster_cap") is { } f && c.Scalars.TryGetValue(f.Id, out var node))
+            return (int)Math.Round(scalarsPatched.GetDouble(node));
+        int cap = (int)Math.Round(c.Model.Fact("Facts.Values.MaximumRosterCount", 0));
+        return cap == 0 ? null : cap;
     }
 
     GvasFile ReturnAway(OpenSave c, GvasFile g, string guid, CutInfo cut)
@@ -657,8 +668,7 @@ public sealed class SaveService
         var model = c.Model;
         if (!model.Operators.TryGetValue(guid, out var op) || !model.Away.Contains(guid))
             throw new EditException("That operator is not away; re-open the save.");
-        int cap = (int)Math.Round(model.Fact("Facts.Values.MaximumRosterCount", 0));
-        try { return ReviveOps.ReturnAway(g, guid, cap == 0 ? null : cap, cut); }
+        try { return ReviveOps.ReturnAway(g, guid, _rosterCap, cut); }
         catch (GvasException e) { throw new EditException($"{op.Name}: {e.Message}", e); }
     }
 

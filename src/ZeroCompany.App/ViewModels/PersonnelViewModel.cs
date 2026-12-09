@@ -212,15 +212,14 @@ public sealed partial class PersonnelViewModel : ScreenViewModel
             _revive = new ToggleActionViewModel(_pending, () => _pending.Revives.Contains(op.Guid), () => _pending.ToggleRevive(op.Guid), "Bring back");
             ReviveToggle = _revive;
             ReviveText = $"Puts {op.Name} back on the roster as the last operator, removes the death and injury effects, and records the current turn as their "
-                         + "recruited turn. Bonds with operators recruited after their death do not exist yet, and the roster's permanent health bonus is not added, so their Health can read lower.";
+                         + "recruited turn. Bonds with operators recruited after their death do not exist yet, and the roster's permanent health bonus is not added, so their Health can read lower." + FullRosterNote;
         }
         if (op.Away)
         {
             _return = new ToggleActionViewModel(_pending, () => _pending.Returns.Contains(op.Guid), () => _pending.ToggleReturn(op.Guid), "Return to roster");
             ReturnToggle = _return;
             ReturnText = $"The story sent {op.Name} away and the game has not brought them back, so they are on no list in the game. This takes them off the "
-                         + "away list and puts them back on the roster as the last operator, with their abilities, bonds and gear as they were. The story's own flags are left alone. "
-                         + "A full roster refuses it: raise Roster capacity on the Command screen and save first.";
+                         + "away list and puts them back on the roster as the last operator, with their abilities, bonds and gear as they were. The story's own flags are left alone." + FullRosterNote;
         }
         TreeIncomplete = op.TreeIncomplete && _tab == "focus";
         if (op.TreeIncomplete)
@@ -232,6 +231,8 @@ public sealed partial class PersonnelViewModel : ScreenViewModel
         }
         RefreshSide();
     }
+
+    const string FullRosterNote = " If the roster is full, Roster capacity goes up to fit them (it is listed with the pending changes, where it can be reverted).";
 
     void RefreshSide()
     {

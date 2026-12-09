@@ -332,13 +332,8 @@ public class PersonnelTests
         var away = open.View.Personnel.Away.FirstOrDefault();
         Skip.If(away == null, "nobody is away in the sample save");
         Assert.DoesNotContain(open.View.Personnel.Roster, o => o.Guid == away!.Guid);
-        // a full roster refuses the return, so make room first (as the hint in the panel says)
-        if (open.View.Command.Progression.GetValueOrDefault("roster_cap") is { } cap && cap.Value <= open.View.Personnel.Roster.Count)
-        {
-            rig.Main.Session.Pending.SetEdit(cap, open.View.Personnel.Roster.Count + 1);
-            Headless.RunAsync(() => rig.Main.ApplyAsync(copy: false, force: false)).GetAwaiter().GetResult();
-            Assert.Equal("ok", rig.Main.BannerKind);
-        }
+        var cap = open.View.Command.Progression.GetValueOrDefault("roster_cap");
+        bool full = cap != null && cap.Value <= open.View.Personnel.Roster.Count;
         Headless.Run(() => rig.Main.Navigate("personnel", away!.Guid, "overview"));
         var vm = Vm(rig);
         Assert.True(vm.SelectedIsAway);
@@ -347,6 +342,7 @@ public class PersonnelTests
         Assert.NotNull(vm.ReturnToggle);
         Headless.Run(() => vm.ReturnToggle!.Command.Execute(null));
         Assert.Contains(away.Guid, rig.Main.Session.Pending.Returns);
+        if (full) Assert.Equal(open.View.Personnel.Roster.Count + 1, rig.Main.Session.Pending.GetValue(cap!));    // raised to make room, in the same write
         Assert.Equal(away.Guid, rig.Main.Session.Pending.RosterOrder(rig.Main.Session.Current!.View).Last());
         Headless.RunAsync(() => rig.Main.ApplyAsync(copy: false, force: false)).GetAwaiter().GetResult();
         Assert.Equal("ok", rig.Main.BannerKind);

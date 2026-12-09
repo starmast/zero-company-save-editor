@@ -110,3 +110,48 @@ public class AwayTests
         Assert.Equal(1, p.ActionCount);
     }
 }
+
+public class RosterCapacityTests
+{
+    static ZeroCompany.Core.Views.FieldRef Cap(double v = 25) => new() { Id = "cap", Value = v, Min = 1, Max = 1000, Kind = "int" };
+
+    [Fact]
+    public void Bringing_someone_back_to_a_full_roster_raises_the_capacity_and_unqueuing_lowers_it_again()
+    {
+        var p = new PendingChanges(); var cap = Cap();
+        p.UseRoster(cap, 25);
+        p.ToggleReturn("L");
+        Assert.Equal(26, p.GetValue(cap));
+        p.ToggleRevive("D");
+        Assert.Equal(27, p.GetValue(cap));
+        p.ToggleRevive("D");
+        Assert.Equal(26, p.GetValue(cap));
+        p.ToggleReturn("L");
+        Assert.False(p.IsChanged(cap));                     // back at the saved value: no pending edit left
+    }
+
+    [Fact]
+    public void Room_to_spare_leaves_the_capacity_alone()
+    {
+        var p = new PendingChanges(); var cap = Cap(21);
+        p.UseRoster(cap, 18);
+        p.ToggleRevive("D"); p.ToggleReturn("L");
+        Assert.False(p.IsChanged(cap));
+    }
+
+    [Fact]
+    public void A_capacity_set_by_hand_is_not_lowered_and_the_raise_can_be_turned_off()
+    {
+        var p = new PendingChanges(); var cap = Cap();
+        p.UseRoster(cap, 25);
+        p.ToggleReturn("L");
+        p.SetEdit(cap, 30);
+        p.ToggleReturn("L");
+        Assert.Equal(30, p.GetValue(cap));
+
+        var q = new PendingChanges { AutoRosterCap = false }; var cap2 = Cap();
+        q.UseRoster(cap2, 25);
+        q.ToggleReturn("L");
+        Assert.False(q.IsChanged(cap2));
+    }
+}

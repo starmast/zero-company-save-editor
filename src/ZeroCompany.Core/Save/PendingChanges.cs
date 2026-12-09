@@ -143,7 +143,9 @@ public sealed class PendingChanges
     public void Relink(OpenSave? save)
     {
         _links.Clear();
+        UseRoster(null, 0);
         if (save == null) return;
+        UseRoster(save.View.Command.Progression.GetValueOrDefault("roster_cap"), save.View.Personnel.Roster.Count);
         foreach (var op in save.View.Personnel.Roster.Concat(save.View.Personnel.Memorial).Concat(save.View.Personnel.Away))
             if (op.Focus is { TotalRef: { } total } focus) AddLink(focus.Id, total);
     }
@@ -199,6 +201,7 @@ public sealed class PendingChanges
     /// <summary>Forget every pending edit and action without notifying; the open save's links stay (see <see cref="Reset"/>).</summary>
     public void Clear()
     {
+        _autoCap = null;
         _edits.Clear(); _noLink.Clear(); _linkedDelta.Clear(); _starts.Clear(); _expedites.Clear(); _heals.Clear();
         _revives.Clear(); _returns.Clear(); _treeFixes.Clear(); _grants.Clear(); _traits.Clear(); _stats.Clear();_weaponCopies.Clear(); _equips.Clear(); _gearSlots.Clear(); _market.Clear(); _options.Clear(); _coil.Clear(); RosterOrderOverride = null;
         _dead.Clear(); _effectRemovals.Clear(); _effectCopies.Clear(); _objectives.Clear(); _teams.Clear(); _groups.Clear(); _triggers.Clear(); _spawnSet.Clear(); _turn.Clear(); _round.Clear(); _squadAdds.Clear(); _itemAdds.Clear(); _missionSets.Clear(); _operationAges.Clear(); _zoneClaims.Clear(); _profileAdds.Clear(); _missionTurns.Clear(); _missionCrisis.Clear(); _sceneryRestores.Clear(); _sceneryDestroys.Clear();
@@ -291,6 +294,7 @@ public sealed class PendingChanges
     {
         Toggle(_revives, guid, on);
         DropFromOverride(_revives, guid);
+        FitRosterCap();
         Raise();
     }
     /// <summary>Queue bringing an operator the story sent away back to the roster, or take it back out of the queue.</summary>
@@ -298,8 +302,45 @@ public sealed class PendingChanges
     {
         Toggle(_returns, guid, on);
         DropFromOverride(_returns, guid);
+        FitRosterCap();
         Raise();
     }
+    // ---- roster capacity for operators coming back ----------------------------------------
+    FieldRef? _rosterCap;               // Roster capacity (Facts.Values.MaximumRosterCount) of the open save, when it has one
+    int _rosterCount;                   // operators on its roster
+    double? _autoCap;                   // the capacity this class queued to make room, while it is still the pending value
+
+    /// <summary>
+    /// Raise Roster capacity, in the same write, when the operators queued to come back (revives and returns) would not fit in the
+    /// roster; the game refuses nothing, but the editor does, so without this a full roster takes two writes. The raise is an ordinary
+    /// pending edit (listed, revertible). Unqueuing an operator lowers it again, never below the saved value, unless the capacity was
+    /// set by hand since. On by default.
+    /// </summary>
+    public bool AutoRosterCap { get; set; } = true;
+
+    /// <summary>The open save's Roster capacity field and roster size (set by <see cref="Relink"/>; tests set them directly).</summary>
+    public void UseRoster(FieldRef? capacity, int rosterCount) { _rosterCap = capacity; _rosterCount = rosterCount; }
+
+    void FitRosterCap()
+    {
+        if (_rosterCap is not { } cap) return;
+        double cur = GetValue(cap);
+        if (_autoCap != null && cur != _autoCap) _autoCap = null;          // set by hand since: the user's to manage
+        int need = _rosterCount + Joining.Count();
+        if (need > cur)
+        {
+            if (!AutoRosterCap || !Valid(cap, need)) return;
+            Store(cap, need, true);
+            _autoCap = need;
+        }
+        else if (_autoCap != null && need < cur)
+        {
+            double to = Math.Max(cap.Value, need);
+            Store(cap, to, true);                                          // back at the saved value, the pending edit goes away
+            _autoCap = to == cap.Value ? null : to;
+        }
+    }
+
     void DropFromOverride(List<string> queue, string guid)
     {
         if (!queue.Contains(guid) && RosterOrderOverride != null)        // an operator who stays fallen (or away) has no place in the roster

@@ -9,8 +9,10 @@ All notable changes to this project are documented here. The format follows
 - **Return an away operator to the roster.** The story can send an operator away (Luco, for one), keeping them in the save's away list
   (`AwayCharacters`) until a field task brings them back. When that never happens they show nowhere in the game or the editor. Personnel
   now lists them under **Away** with **Return to roster**, which takes them off the away list and puts them back on the roster as the last
-  operator, with their abilities, bonds and gear as they were. On the command line: `zc edit do <save> return <operator>`. A full
-  roster refuses it; raise Roster capacity on the Command screen and save first. (#34)
+  operator, with their abilities, bonds and gear as they were. On the command line: `zc edit do <save> return <operator>`. (#34)
+- **Bring back and Return to roster make room on a full roster.** Queuing either one when the roster is at its capacity also queues
+  Roster capacity up by one per operator, in the same write. It is listed with the pending changes and can be reverted there;
+  unqueuing the operator lowers it again.
 
 ### Fixed
 - **Large saves open again.** The editor refused any save whose game data unpacks past 64 MB ("zip entry SaveGame is too large"),
