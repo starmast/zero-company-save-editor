@@ -51,7 +51,8 @@ public static class ViewBuilder
         var rows = new List<WeaponRowView>();
         foreach (var guid in WeaponOps.Operators(m.G))
         {
-            if (!m.Operators.TryGetValue(guid, out var op) || op.Dead) continue;
+            // guests, leftover records and operators away or fallen have weapon data too, but no Loadout tab and no place in the Armory
+            if (!m.Operators.TryGetValue(guid, out var op) || op.Dead || !m.Roster.Contains(guid)) continue;
             var w = WeaponOps.Read(m.G, guid)!;
             rows.Add(new WeaponRowView
             {
@@ -365,7 +366,7 @@ public static class ViewBuilder
             CrisisChoices = x.CrisisEffect.Length == 0 ? new() : CrisisEffectChoices(m.Db, x.CrisisEffect),
             Difficulty = info?.Difficulty ?? "",
             UsualFaction = info?.Faction ?? "", Lifespan = info?.Lifespan ?? 0,
-            CanEdit = x.Available && choices.Count > 0,
+            CanEdit = x.Available && choices.Count > 1,             // a set family the editor does not know (Aftermath missions) offers only itself
             Choices = choices.Select(c => (c, CombatOps.SpawnSetLabel(c) + (CombatOps.IsOtherFaction(x.SpawnSet, c) ? " (other faction)" : ""))).ToList(),
         };
     }).ToList();

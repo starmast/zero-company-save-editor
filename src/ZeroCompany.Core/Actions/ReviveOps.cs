@@ -7,7 +7,9 @@ namespace ZeroCompany.Core.Actions;
 /// <list type="bullet">
 /// <item>StrategyData.DeadCharacters lists them and StrategyData.CharacterIDsToDiedTurns has their death turn;</item>
 /// <item>they are absent from StrategyData.Roster and StrategyData.CharacterIDsToRecruitedTurns;</item>
-/// <item>their saved effects contain <c>GE_ApplyDead</c> (and usually <c>GE_Injured</c>).</item>
+/// <item>their saved effects contain <c>GE_ApplyDead</c> (and usually <c>GE_Injured</c>); a record with no saved effects at all has
+/// no effect list (the game leaves empty arrays out);</item>
+/// <item>StrategyData.NewlyDeadCharacters may still list them (deaths the game has not yet shown).</item>
 /// </list>
 /// Reviving reverses those. Everything else (bonds, focus, equipment, memorial statistics) is left alone.
 /// </summary>
@@ -23,6 +25,16 @@ public static class ReviveOps
 
     public static List<string> DeadGuids(GvasFile g) =>
         (Node(g, "DeadCharacters").Children ?? new List<GvasNode>()).Select(e => g.GuidHex(e)).ToList();
+
+    /// <summary>StrategyData.NewlyDeadCharacters, or empty when the save leaves it out.</summary>
+    public static List<string> NewlyDeadGuids(GvasFile g) => OptionalList(g, "NewlyDeadCharacters");
+
+    static List<string> OptionalList(GvasFile g, string name)
+    {
+        var sd = g.StrategyDataOrNull();
+        var arr = sd == null ? null : g.Child(sd, name);
+        return (arr?.Children ?? new List<GvasNode>()).Select(e => g.GuidHex(e)).ToList();
+    }
 
     public static Dictionary<string, int> DiedMap(GvasFile g) => TurnMap(g, "CharacterIDsToDiedTurns");
     public static Dictionary<string, int> RecruitedMap(GvasFile g) => TurnMap(g, "CharacterIDsToRecruitedTurns");
@@ -48,12 +60,7 @@ public static class ReviveOps
     /// their character record, recruited turn, focus and bonds but is left out of the roster, so the game shows them nowhere
     /// until a story task brings them back. Older saves have no such list: empty.
     /// </summary>
-    public static List<string> AwayGuids(GvasFile g)
-    {
-        var sd = g.StrategyDataOrNull();
-        var arr = sd == null ? null : g.Child(sd, "AwayCharacters");
-        return (arr?.Children ?? new List<GvasNode>()).Select(e => g.GuidHex(e)).ToList();
-    }
+    public static List<string> AwayGuids(GvasFile g) => OptionalList(g, "AwayCharacters");
 
     /// <summary>
     /// Bring an away operator back to the roster: drop them from AwayCharacters and append them to Roster (and to
@@ -108,6 +115,15 @@ public static class ReviveOps
         cut.Prefixes.Add(PathKey.Of(GvasFile.PathOf(arr)));
         g = g.ArrayRemoveElement(arr, idx);
 
+        // 1b. NewlyDeadCharacters (when the game has not yet shown the death)
+        int nd = NewlyDeadGuids(g).IndexOf(guid);
+        if (nd >= 0)
+        {
+            var nda = Node(g, "NewlyDeadCharacters");
+            cut.Prefixes.Add(PathKey.Of(GvasFile.PathOf(nda)));
+            g = g.ArrayRemoveElement(nda, nd);
+        }
+
         // 2. CharacterIDsToDiedTurns
         var mp = Node(g, "CharacterIDsToDiedTurns");
         cut.Prefixes.Add(PathKey.Of(GvasFile.PathOf(mp)));
@@ -124,10 +140,11 @@ public static class ReviveOps
         if (!RecruitedMap(g).ContainsKey(guid))
             g = g.MapAppendRaw(mp, raw.Concat(BitConverter.GetBytes(turn)).ToArray());
 
-        // 5. death / injury effects
+        // 5. death / injury effects (a record with no effect list has none to remove)
         while (true)
         {
-            var eff = MedbayOps.EffectsNode(g, guid) ?? throw new GvasException("operator effects not found");
+            var eff = MedbayOps.EffectsNode(g, guid);
+            if (eff == null) break;
             var keys = MedbayOps.EffectKeys(g, eff);
             var ek = eff.Children ?? new List<GvasNode>();
             int i = ek.FindIndex(el => DeadEffects.Any(d => MedbayOps.EffectName(g, el).StartsWith(d, StringComparison.Ordinal)));

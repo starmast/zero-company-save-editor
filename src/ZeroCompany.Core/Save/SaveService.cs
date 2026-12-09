@@ -867,6 +867,8 @@ public sealed class SaveService
                 throw new EditException("verification failed: the fallen list is not what was intended");
             if (!ReviveOps.DiedMap(g2).Keys.ToHashSet().SetEquals(ReviveOps.DiedMap(old).Keys.Where(x => !gone.Contains(x))))
                 throw new EditException("verification failed: the death records are not what was intended");
+            if (!ReviveOps.NewlyDeadGuids(g2).SequenceEqual(ReviveOps.NewlyDeadGuids(old).Where(x => !gone.Contains(x))))
+                throw new EditException("verification failed: the newly fallen list is not what was intended");
             if (!ReviveOps.AwayGuids(g2).SequenceEqual(ReviveOps.AwayGuids(old).Where(x => !back.Contains(x))))
                 throw new EditException("verification failed: the away list is not what was intended");
             var ro = ReviveOps.RosterOrder(g2); var ro0 = ReviveOps.RosterOrder(old);
