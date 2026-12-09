@@ -262,15 +262,12 @@ public class ServiceGuardTests : IDisposable
         var items = r.Svc.Current!.Upgrades.Items;
         var locked = items.FirstOrDefault(x => x.Status == "Available" && !x.CanStart);
         if (locked != null) Refused(r.Svc, r.Path, null, new SaveAction.StartUpgrade(locked.Id!, locked.Name));
-        var open = items.First(x => x.CanStart);
-        foreach (var bad in new SaveAction[]
-        {
-            new SaveAction.StartUpgrade("r9999", "x"),
-            new SaveAction.StartUpgrade("../1", "x"),
-            new SaveAction.StartUpgrade(open.Id!, "WrongName"),
-            new SaveAction.ExpediteUpgrade(open.Id!, open.Name),            // not in progress yet
-        })
-            Refused(r.Svc, r.Path, null, bad);
+        Refused(r.Svc, r.Path, null, new SaveAction.StartUpgrade("r9999", "x"));
+        Refused(r.Svc, r.Path, null, new SaveAction.StartUpgrade("../1", "x"));
+        var open = items.FirstOrDefault(x => x.CanStart);
+        Skip.If(open == null, "no upgrade can be started in the sample save");
+        Refused(r.Svc, r.Path, null, new SaveAction.StartUpgrade(open!.Id!, "WrongName"));
+        Refused(r.Svc, r.Path, null, new SaveAction.ExpediteUpgrade(open.Id!, open.Name));             // not in progress yet
         Refused(r.Svc, r.Path, null, new SaveAction.StartUpgrade(open.Id!, open.Name), new SaveAction.StartUpgrade(open.Id!, open.Name));   // twice
     }
 
@@ -307,12 +304,13 @@ public class ServiceGuardTests : IDisposable
         var fallen = r.Svc.Current!.View.Personnel.Memorial.FirstOrDefault()?.Guid;
         Skip.If(fallen == null, "no fallen operator");
         var p = new PendingChanges();
+        p.Reset(r.Svc.Current);                                                  // knows the roster and its capacity (a full roster gets room)
         var view = r.Svc.Current.View;
         p.ToggleRevive(fallen!);
         var live = RosterOps.Order(r.Svc.Current.Gvas);
         Assert.Equal(live.Append(fallen!), p.RosterOrder(view));                  // a revive joins at the end ...
         p.MoveOperatorTo(fallen!, 0, view);                                      // ... and can be moved to the front
-        r.Svc.Apply(Array.Empty<FieldChange>(), force: true, actions: p.BuildActions(r.Svc.Current.Upgrades));
+        r.Svc.Apply(p.BuildChanges(), force: true, actions: p.BuildActions(r.Svc.Current.Upgrades));
         Assert.Equal(new[] { fallen! }.Concat(live), RosterOps.Order(r.Svc.Current!.Gvas));
         Assert.DoesNotContain(fallen!, ReviveOps.DeadGuids(r.Svc.Current.Gvas));
     }

@@ -30,7 +30,7 @@ public class AwayTests
             Cat(I32(0), I32(entries.Length), Cat(entries.Select(e => Cat(G(e.Guid), I32(e.Turn))).ToArray())));
 
     /// <summary>A save with roster A, B; Luco away (recruited turn 16); <paramref name="fallen"/> dead; character records for everyone.</summary>
-    static GvasFile Save(bool withAwayList = true, bool lucoRecruited = true, bool lucoRecord = true)
+    static GvasFile Save(bool withAwayList = true, bool lucoRecruited = true, bool lucoRecord = true, bool newlyDead = false)
     {
         var recruited = new List<(string, int)> { (A, 1), (B, 2) };
         if (lucoRecruited) recruited.Add((Luco, 16));
@@ -38,6 +38,7 @@ public class AwayTests
             IntProp("StrategyTurn", 50),
             GuidArray("Roster", A, B),
             GuidArray("DeadCharacters", Fallen),
+            newlyDead ? GuidArray("NewlyDeadCharacters", Fallen) : Array.Empty<byte>(),
             withAwayList ? GuidArray("AwayCharacters", Luco) : Array.Empty<byte>(),
             TurnMap("CharacterIDsToDiedTurns", (Fallen, 30)),
             TurnMap("CharacterIDsToRecruitedTurns", recruited.ToArray())));
@@ -66,6 +67,24 @@ public class AwayTests
         Assert.Equal(3, ReviveOps.RecruitedMap(g2).Count);
         Assert.Equal(new[] { Fallen }, ReviveOps.DeadGuids(g2));                 // the fallen are not touched
         Assert.Equal(new[] { Luco }, cut.Returned);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Bring_back_needs_no_effect_list_and_clears_a_death_not_yet_shown(bool newlyDead)
+    {
+        // these character records have no GameplayEffectsToPersist at all, as the game writes a record with no effects
+        var g = Save(newlyDead: newlyDead);
+        Assert.Null(MedbayOps.EffectsNode(g, Fallen));
+        var cut = new CutInfo();
+        var g2 = new GvasFile(ReviveOps.Revive(g, Fallen, null, cut, new HashSet<string>()).Data);
+        Assert.Empty(ReviveOps.DeadGuids(g2));
+        Assert.Empty(ReviveOps.NewlyDeadGuids(g2));
+        Assert.False(ReviveOps.DiedMap(g2).ContainsKey(Fallen));
+        Assert.Equal(new[] { A, B, Fallen }, ReviveOps.RosterOrder(g2));
+        Assert.Equal(50, ReviveOps.RecruitedMap(g2)[Fallen]);
+        Assert.Equal(new[] { Luco }, ReviveOps.AwayGuids(g2));
     }
 
     [Fact]

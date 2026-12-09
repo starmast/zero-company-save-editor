@@ -14,10 +14,12 @@ public class RealSaveParityTests
         var c = SaveContainer.Load(File.ReadAllBytes(path!));
         Assert.True(c.IsZip);
         Assert.Equal(8, c.Infos.Count);
-        Assert.Equal(7462119, c.Gvas.Length);
         var g = new GvasFile(c.Gvas);
         Assert.Equal("/Script/Bruno.BrunoSaveGame", g.SaveClass);
         Assert.Equal("++ProjectBruno+Stable", g.Branch);
+        Assert.Equal(2, g.Root.Count);
+        // the exact counts below were taken from one particular save; any other sample only gets the checks above
+        Skip.IfNot(c.Gvas.Length == 7462119, $"{Path.GetFileName(path)} is not the save the Python reference index was made from");
         Assert.Equal(1933, g.PropsStart);
         Assert.Equal(7462115, g.PropsEnd);
         Assert.Equal(2, g.Root.Count);

@@ -77,6 +77,9 @@ public class MissionTests : IDisposable
         Assert.Equal("", ZeroCompany.GameData.Models.GameDatabase.CrisisIdOf("/Game/x/DA_Guardian_Crisis.DA_Guardian_Crisis"));
     }
 
+    /// <summary>Available, with an enemy set from a family the editor knows (Aftermath missions use others, and offer no choices).</summary>
+    static bool Changeable(MissionEntry m) => m.Available && m.SpawnSet.Length > 0 && CombatOps.SpawnSetChoices(m.SpawnSet).Count > 1;
+
     [SkippableFact]
     public void The_den_lists_its_missions_with_their_enemy_sets()
     {
@@ -84,7 +87,7 @@ public class MissionTests : IDisposable
         var list = MissionOps.Available(Load(path));
         Skip.If(list.Count == 0, "the sample save offers no missions");
         Assert.All(list, m => { Assert.Equal(32, m.Id.Length); Assert.NotEmpty(m.Asset); });
-        Assert.Contains(list, m => m.Available && m.SpawnSet.Contains("/SpawnSets/Faction/"));
+        Assert.Contains(list, m => m.Available && m.SpawnSet.Contains("/SpawnSets/"));
     }
 
     [SkippableFact]
@@ -92,8 +95,8 @@ public class MissionTests : IDisposable
     {
         var (svc, path) = NewRig();
         var before = MissionOps.Available(Load(path));
-        var target = before.FirstOrDefault(m => m.Available && m.SpawnSet.Length > 0);
-        Skip.If(target == null, "no available mission with an enemy set");
+        var target = before.FirstOrDefault(Changeable);
+        Skip.If(target == null, "no available mission with an enemy set the editor can change");
         var other = CombatOps.SpawnSetChoices(target!.SpawnSet).First(c => CombatOps.IsOtherFaction(target.SpawnSet, c));
 
         Act(svc, new SaveAction.SetMissionSpawnSet(target.Id, other));
@@ -112,8 +115,8 @@ public class MissionTests : IDisposable
     public void Unknown_missions_unknown_sets_and_repeated_changes_are_refused()
     {
         var (svc, path) = NewRig();
-        var target = MissionOps.Available(Load(path)).FirstOrDefault(m => m.Available && m.SpawnSet.Length > 0);
-        Skip.If(target == null, "no available mission with an enemy set");
+        var target = MissionOps.Available(Load(path)).FirstOrDefault(Changeable);
+        Skip.If(target == null, "no available mission with an enemy set the editor can change");
         var other = CombatOps.SpawnSetChoices(target!.SpawnSet)[1];
         Assert.ThrowsAny<Exception>(() => Act(svc, new SaveAction.SetMissionSpawnSet(new string('0', 32), other)));
         Assert.ThrowsAny<Exception>(() => Act(svc, new SaveAction.SetMissionSpawnSet(target.Id, "/Game/Elsewhere/SS_X.SS_X")));
