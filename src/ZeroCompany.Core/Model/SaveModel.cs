@@ -55,6 +55,7 @@ public sealed class Operator
     public string Name { get; set; } = "";
     public string Class { get; init; } = "";
     public bool Dead { get; set; }
+    public bool Away { get; set; }
     public string Role { get; init; } = "";
     public Field? Focus { get; set; }
     public long? TotalFocus { get; set; }
@@ -119,6 +120,8 @@ public sealed class SaveModel
     public Dictionary<string, Operator> Operators { get; } = new();
     public List<string> Roster { get; private set; } = new();
     public HashSet<string> Dead { get; } = new();
+    /// <summary>Operators the story sent away (StrategyData.AwayCharacters): alive, kept, but off the roster.</summary>
+    public HashSet<string> Away { get; } = new();
     public List<BondRow> BondRows { get; } = new();
     public List<Region> Regions { get; } = new();
     public Dictionary<string, GvasNode> Facts { get; } = new();
@@ -290,6 +293,8 @@ public sealed class SaveModel
             focus[g.GuidHex(ent.Children![0])] = ent.Children[1];
         var dc = g.Child(Sd, "DeadCharacters");
         foreach (var e in dc?.Children ?? new List<GvasNode>()) Dead.Add(g.GuidHex(e));
+        var ac = g.Child(Sd, "AwayCharacters");
+        foreach (var e in ac?.Children ?? new List<GvasNode>()) Away.Add(g.GuidHex(e));
         var ro = g.Child(Sd, "Roster");
         Roster = (ro?.Children ?? new List<GvasNode>()).Select(e => g.GuidHex(e)).ToList();
 
@@ -306,7 +311,7 @@ public sealed class SaveModel
             var parts = m.Success ? m.Groups[1].Value.Split('_') : Array.Empty<string>();
             var op = new Operator
             {
-                Guid = h, Name = name, Class = cls, Dead = Dead.Contains(h),
+                Guid = h, Name = name, Class = cls, Dead = Dead.Contains(h), Away = Away.Contains(h) && !Dead.Contains(h),
                 Role = parts.Length > 0 && parts[0] == "Astromech" ? "Astromech" : parts.Length > 1 ? parts[1] : "",
             };
             Operators[h] = op;

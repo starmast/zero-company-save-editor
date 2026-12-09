@@ -44,7 +44,9 @@ public class DebugReportTests : IDisposable
         Assert.Contains("- Armory: Add 1 x Bacta Stim (T4)", text);
         Assert.Contains("- Stockpile: Credits 100 -> 5000", text);
         Assert.Matches(@"game:      changelist \d+", text);
-        Assert.Matches(@"inventory: resources \d+, utility items \d+ \(\d+ equipped\)", text);
+        // kinds in name order, each "kind N", with "(E equipped[, M with a count other than 1])" where they apply
+        Assert.Matches(@"inventory: .*\bresources \d+", text);
+        Assert.Matches(@"inventory: .*\butility items \d+ \(\d+ equipped(, \d+ with a count other than 1)?\)", text);
         Assert.Contains("[ok] container", text);                                                     // the save checks
         Assert.Contains("== Mods", text);
         Assert.Contains("mod content:", text);

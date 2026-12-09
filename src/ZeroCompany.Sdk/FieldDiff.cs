@@ -31,6 +31,7 @@ public static class FieldDiff
         var notes = new List<string>();
         Names("roster", ea.Save.View.Personnel.Roster.Select(o => o.Name), eb.Save.View.Personnel.Roster.Select(o => o.Name), notes);
         Names("memorial", ea.Save.View.Personnel.Memorial.Select(o => o.Name), eb.Save.View.Personnel.Memorial.Select(o => o.Name), notes);
+        Names("away", ea.Save.View.Personnel.Away.Select(o => o.Name), eb.Save.View.Personnel.Away.Select(o => o.Name), notes);
         if (ea.Save.Combat != null && eb.Save.Combat != null)
         {
             var ca = ea.Save.Combat; var cb = eb.Save.Combat;

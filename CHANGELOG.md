@@ -5,6 +5,27 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- **Return an away operator to the roster.** The story can send an operator away (Luco, for one), keeping them in the save's away list
+  (`AwayCharacters`) until a field task brings them back. When that never happens they show nowhere in the game or the editor. Personnel
+  now lists them under **Away** with **Return to roster**, which takes them off the away list and puts them back on the roster as the last
+  operator, with their abilities, bonds and gear as they were. On the command line: `zc edit do <save> return <operator>`. (#34)
+- **Bring back and Return to roster make room on a full roster.** Queuing either one when the roster is at its capacity also queues
+  Roster capacity up by one per operator, in the same write. It is listed with the pending changes and can be reverted there;
+  unqueuing the operator lowers it again.
+
+### Fixed
+- **Large saves open again.** The editor refused any save whose game data unpacks past 64 MB ("zip entry SaveGame is too large"),
+  which a long campaign reaches at about a 6 MB save file because the data packs about 20 to 1. The limit, kept only to refuse
+  damaged or hostile files, is now 512 MB. (#35)
+- **Bring back works on an operator with no saved effects.** The game leaves an empty effect list out of the save, and Bring back stopped
+  with "operator effects not found" when it was missing (there are no death effects to remove then). It also takes the operator off the
+  game's list of deaths it has yet to show (`NewlyDeadCharacters`), where one can still be listed.
+- **Aftermath missions are no longer offered for an enemy-set change.** Their enemy sets (`SpawnSets/Aftermath/...`) are not ones the
+  editor knows the alternatives of, so the Galaxy screen showed them as editable with nothing to pick but the current set.
+- **The weapon list only holds the roster's operators,** as the debug report already did. Guests and leftover records (and now operators
+  sent away) were counted in "weapons need attention", and picking one could not open its Loadout tab.
+
 ## [1.5.1] - 2026-11-27
 
 ### Fixed

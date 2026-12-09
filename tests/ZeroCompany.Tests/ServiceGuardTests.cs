@@ -223,6 +223,23 @@ public class ServiceGuardTests : IDisposable
         Assert.Throws<SaveFormatException>(() => SaveContainer.Load(ms.ToArray()));
     }
 
+    [Fact]
+    public void A_save_entry_past_64_MB_still_loads()
+    {
+        // late campaigns unpack past 64 MB (issue #35: a 6 MB file holding ~58 MB of GVAS, and bigger ones refused)
+        const int mb = 100;
+        using var ms = new MemoryStream();
+        using (var z = new System.IO.Compression.ZipArchive(ms, System.IO.Compression.ZipArchiveMode.Create, leaveOpen: true))
+        {
+            using var s = z.CreateEntry("SaveGame", System.IO.Compression.CompressionLevel.Fastest).Open();
+            s.Write("GVAS"u8);
+            var zeros = new byte[1 << 20];
+            for (int i = 0; i < mb; i++) s.Write(zeros);
+        }
+        var c = SaveContainer.Load(ms.ToArray());
+        Assert.Equal(4 + (mb << 20), c.Gvas.Length);
+    }
+
     // ---------------------------------------------------------------- structural refusals
     [SkippableFact]
     public void Verifier_refuses_a_file_whose_metadata_sizes_were_not_synced()
@@ -245,15 +262,12 @@ public class ServiceGuardTests : IDisposable
         var items = r.Svc.Current!.Upgrades.Items;
         var locked = items.FirstOrDefault(x => x.Status == "Available" && !x.CanStart);
         if (locked != null) Refused(r.Svc, r.Path, null, new SaveAction.StartUpgrade(locked.Id!, locked.Name));
-        var open = items.First(x => x.CanStart);
-        foreach (var bad in new SaveAction[]
-        {
-            new SaveAction.StartUpgrade("r9999", "x"),
-            new SaveAction.StartUpgrade("../1", "x"),
-            new SaveAction.StartUpgrade(open.Id!, "WrongName"),
-            new SaveAction.ExpediteUpgrade(open.Id!, open.Name),            // not in progress yet
-        })
-            Refused(r.Svc, r.Path, null, bad);
+        Refused(r.Svc, r.Path, null, new SaveAction.StartUpgrade("r9999", "x"));
+        Refused(r.Svc, r.Path, null, new SaveAction.StartUpgrade("../1", "x"));
+        var open = items.FirstOrDefault(x => x.CanStart);
+        Skip.If(open == null, "no upgrade can be started in the sample save");
+        Refused(r.Svc, r.Path, null, new SaveAction.StartUpgrade(open!.Id!, "WrongName"));
+        Refused(r.Svc, r.Path, null, new SaveAction.ExpediteUpgrade(open.Id!, open.Name));             // not in progress yet
         Refused(r.Svc, r.Path, null, new SaveAction.StartUpgrade(open.Id!, open.Name), new SaveAction.StartUpgrade(open.Id!, open.Name));   // twice
     }
 
@@ -290,12 +304,13 @@ public class ServiceGuardTests : IDisposable
         var fallen = r.Svc.Current!.View.Personnel.Memorial.FirstOrDefault()?.Guid;
         Skip.If(fallen == null, "no fallen operator");
         var p = new PendingChanges();
+        p.Reset(r.Svc.Current);                                                  // knows the roster and its capacity (a full roster gets room)
         var view = r.Svc.Current.View;
         p.ToggleRevive(fallen!);
         var live = RosterOps.Order(r.Svc.Current.Gvas);
         Assert.Equal(live.Append(fallen!), p.RosterOrder(view));                  // a revive joins at the end ...
         p.MoveOperatorTo(fallen!, 0, view);                                      // ... and can be moved to the front
-        r.Svc.Apply(Array.Empty<FieldChange>(), force: true, actions: p.BuildActions(r.Svc.Current.Upgrades));
+        r.Svc.Apply(p.BuildChanges(), force: true, actions: p.BuildActions(r.Svc.Current.Upgrades));
         Assert.Equal(new[] { fallen! }.Concat(live), RosterOps.Order(r.Svc.Current!.Gvas));
         Assert.DoesNotContain(fallen!, ReviveOps.DeadGuids(r.Svc.Current.Gvas));
     }

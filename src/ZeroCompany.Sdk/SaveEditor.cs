@@ -142,6 +142,7 @@ public sealed class SaveEditor
         var p = Pending;
         Reg("heal", "heal <operator>", "heal an injured operator", a => { var o = Op(a[0]); p.ToggleHeal(o.Guid, true); return $"heal {o.Name}"; });
         Reg("revive", "revive <operator>", "bring a fallen operator back from the Memorial", a => { var o = Op(a[0]); p.ToggleRevive(o.Guid, true); return $"revive {o.Name}"; });
+        Reg("return", "return <operator>", "bring an operator the story sent away (missing, not fallen) back to the roster", a => { var o = Op(a[0]); p.ToggleReturn(o.Guid, true); return $"return {o.Name} to the roster"; });
         Reg("complete-tree", "complete-tree <operator>", "finish an operator's focus tree", a => { var o = Op(a[0]); p.ToggleTreeFix(o.Guid, true); return $"complete focus tree of {o.Name}"; });
         Reg("grant-ability", "grant-ability <operator> <ability> [level]", "give an operator an ability another operator holds (e.g. CombatJump, the jetpack)", a =>
         {
@@ -426,7 +427,7 @@ public sealed class SaveEditor
     }
 
     OperatorView Op(string who) =>
-        Pick("operator", Save.View.Personnel.Roster.Concat(Save.View.Personnel.Memorial), who, o => o.Guid, o => o.Name);
+        Pick("operator", Save.View.Personnel.Roster.Concat(Save.View.Personnel.Memorial).Concat(Save.View.Personnel.Away), who, o => o.Guid, o => o.Name);
 
     CombatUnitView Unit(string which)
     {

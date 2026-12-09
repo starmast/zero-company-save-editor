@@ -23,8 +23,11 @@ public sealed record ZipEntryInfo(string Name, DateTimeOffset LastWrite, bool De
 public sealed class SaveContainer
 {
     public const string MainEntry = "SaveGame";
-    /// <summary>Largest entry we unpack. Real payloads are a few MB; a save may be someone else's, so a bogus giant entry is refused.</summary>
-    public const int MaxEntryBytes = 64 << 20;
+    /// <summary>
+    /// Largest entry we unpack. A late campaign's SaveGame entry passes 60 MB (it packs about 20:1, so a 6 MB file can hold
+    /// more than 64 MB); a save may be someone else's, so an entry far past any real one (a zip bomb) is still refused.
+    /// </summary>
+    public const int MaxEntryBytes = 512 << 20;
     static readonly byte[] GvasMagic = "GVAS"u8.ToArray();
 
     public bool IsZip { get; }
@@ -57,9 +60,9 @@ public sealed class SaveContainer
                     var e = z.Entries[i];
                     bool deflated = methods.Count > i ? methods[i] == 8 : true;
                     infos.Add(new ZipEntryInfo(e.FullName, e.LastWriteTime, deflated, (uint)e.ExternalAttributes));
-                    if (e.Length > MaxEntryBytes) throw new SaveFormatException($"zip entry {e.FullName} is too large");
+                    if (e.Length > MaxEntryBytes) throw TooLarge(e.FullName);
                     using var s = e.Open();
-                    blobs[e.FullName] = ReadCapped(s, e.FullName);      // throws InvalidDataException on a corrupt entry
+                    blobs[e.FullName] = ReadCapped(s, e.FullName, e.Length);      // throws InvalidDataException on a corrupt entry
                 }
             }
             catch (InvalidDataException e) { throw new SaveFormatException($"bad zip: {e.Message}"); }
@@ -95,18 +98,22 @@ public sealed class SaveContainer
     }
 
     /// <summary>Read a whole entry, refusing one that unpacks to more than <see cref="MaxEntryBytes"/> (whatever its header claims).</summary>
-    static byte[] ReadCapped(Stream s, string name)
+    static byte[] ReadCapped(Stream s, string name, long declared)
     {
-        using var ms = new MemoryStream();
+        // the declared size is only a capacity hint (it can lie); the cap is enforced on what actually comes out
+        using var ms = new MemoryStream(declared > 0 && declared <= MaxEntryBytes ? (int)declared : 0);
         var buf = new byte[81920];
         int n;
         while ((n = s.Read(buf, 0, buf.Length)) > 0)
         {
-            if (ms.Length + n > MaxEntryBytes) throw new SaveFormatException($"zip entry {name} is too large");
+            if (ms.Length + n > MaxEntryBytes) throw TooLarge(name);
             ms.Write(buf, 0, n);
         }
-        return ms.ToArray();
+        return ms.Length == ms.Capacity ? ms.GetBuffer() : ms.ToArray();
     }
+
+    static SaveFormatException TooLarge(string name) =>
+        new($"zip entry {name} unpacks to more than {MaxEntryBytes >> 20} MB, far past any real save; the file is damaged or not a save");
 
     /// <summary>Compression method (0 = stored, 8 = deflate) of each central-directory record, in order.</summary>
     static List<int> ReadCentralDirectoryMethods(byte[] raw)

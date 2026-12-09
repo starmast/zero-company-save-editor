@@ -44,13 +44,14 @@ public sealed partial class PersonnelViewModel : ScreenViewModel
     string _tab;
     string _selected = "";
     ToggleActionViewModel? _revive;
+    ToggleActionViewModel? _return;
     ToggleActionViewModel? _fixTree;
 
     public PersonnelViewModel(MainViewModel main, OpenSave open, string? guid, string? tab)
     {
         _main = main; _open = open; _pending = main.Session.Pending;
         var p = open.View.Personnel;
-        foreach (var o in p.Roster.Concat(p.Memorial))
+        foreach (var o in p.Roster.Concat(p.Memorial).Concat(p.Away))
         {
             _byGuid[o.Guid] = o;
             _faces[o.Guid] = new FaceViewModel(o.Name, o.HasPortrait ? main.Portraits.Get(open, o.Guid) : null);
@@ -60,7 +61,7 @@ public sealed partial class PersonnelViewModel : ScreenViewModel
             Tabs.Add(new TabViewModel(k, l, SelectTab));
         _selected = guid != null && _byGuid.ContainsKey(guid) ? guid
                   : main.Memory.SelectedOperator != null && _byGuid.ContainsKey(main.Memory.SelectedOperator) ? main.Memory.SelectedOperator
-                  : p.Roster.Concat(p.Memorial).FirstOrDefault()?.Guid ?? "";
+                  : p.Roster.Concat(p.Memorial).Concat(p.Away).FirstOrDefault()?.Guid ?? "";
         _pending.Changed += OnPending;
         BuildStrip();
         BuildSelection();
@@ -92,6 +93,9 @@ public sealed partial class PersonnelViewModel : ScreenViewModel
     public ObservableCollection<OperatorChipViewModel> Live { get; } = new();
     public ObservableCollection<OperatorChipViewModel> Memorial { get; } = new();
     public bool HasMemorial => Memorial.Count > 0;
+    /// <summary>Operators the story sent away (off the roster, not fallen).</summary>
+    public ObservableCollection<OperatorChipViewModel> Away { get; } = new();
+    public bool HasAway => Away.Count > 0;
     public bool HasOperators => _byGuid.Count > 0;
     public bool NoOperators => _byGuid.Count == 0;
 
@@ -106,6 +110,9 @@ public sealed partial class PersonnelViewModel : ScreenViewModel
     [ObservableProperty] bool _selectedIsDead;
     [ObservableProperty] string _reviveText = "";
     [ObservableProperty] ToggleActionViewModel? _reviveToggle;
+    [ObservableProperty] bool _selectedIsAway;
+    [ObservableProperty] string _returnText = "";
+    [ObservableProperty] ToggleActionViewModel? _returnToggle;
     [ObservableProperty] string _positionText = "";
     [ObservableProperty] bool _canMoveEarlier;
     [ObservableProperty] bool _canMoveLater;
@@ -113,7 +120,7 @@ public sealed partial class PersonnelViewModel : ScreenViewModel
     [ObservableProperty] string _treeText = "";
     [ObservableProperty] ToggleActionViewModel? _treeToggle;
 
-    public bool SelectedIsLive => !SelectedIsDead;
+    public bool SelectedIsLive => !SelectedIsDead && !SelectedIsAway;
     public string SelectedGuid => _selected;
 
     // ---------------------------------------------------------------------------------------- strip
@@ -121,10 +128,12 @@ public sealed partial class PersonnelViewModel : ScreenViewModel
 
     void BuildStrip()
     {
-        Live.Clear(); Memorial.Clear();
+        Live.Clear(); Memorial.Clear(); Away.Clear();
         foreach (var g in Order().Where(_byGuid.ContainsKey)) Live.Add(Chip(_byGuid[g]));
         foreach (var o in _open.View.Personnel.Memorial.Where(o => !_pending.Revives.Contains(o.Guid))) Memorial.Add(Chip(o));    // a queued revive shows in the roster
+        foreach (var o in _open.View.Personnel.Away.Where(o => !_pending.Returns.Contains(o.Guid))) Away.Add(Chip(o));            // so does a queued return
         OnPropertyChanged(nameof(HasMemorial));
+        OnPropertyChanged(nameof(HasAway));
         RefreshChips();
     }
 
@@ -132,7 +141,7 @@ public sealed partial class PersonnelViewModel : ScreenViewModel
 
     void RefreshChips()
     {
-        foreach (var c in Live.Concat(Memorial))
+        foreach (var c in Live.Concat(Memorial).Concat(Away))
         {
             c.IsSelected = c.Guid == _selected;
             if (_byGuid[c.Guid].Focus is { } f) c.Unspent = _pending.GetValue(f).ToString("N0", CultureInfo.InvariantCulture);
@@ -183,26 +192,34 @@ public sealed partial class PersonnelViewModel : ScreenViewModel
         SelectedFace = face;
         SelectedName = op.Name;
         SelectedIsDead = op.Dead;
-        SelectedRole = op.Dead ? "Fallen" : op.Role;
+        SelectedIsAway = op.Away;
+        SelectedRole = op.Dead ? "Fallen" : op.Away ? "Away" : op.Role;
         OnPropertyChanged(nameof(SelectedIsLive));
         Content = _tab switch
         {
             "bonds" => new BondsTabViewModel(_main, op, _faces),
             "focus" => new FocusTabViewModel(_main, op),
-            "loadout" when !op.Dead => new LoadoutTabViewModel(_main, _open, op),
+            "loadout" when !op.Dead && !op.Away => new LoadoutTabViewModel(_main, _open, op),
             _ => new OverviewTabViewModel(_main, op, face),
         };
         ShowUnspent = _tab != "overview" || op.Focus != null;
         ShowCross = _tab == "bonds";
 
-        _revive?.Dispose(); _fixTree?.Dispose();
-        ReviveToggle = null; TreeToggle = null;
+        _revive?.Dispose(); _return?.Dispose(); _fixTree?.Dispose();
+        ReviveToggle = null; ReturnToggle = null; TreeToggle = null;
         if (op.Dead)
         {
             _revive = new ToggleActionViewModel(_pending, () => _pending.Revives.Contains(op.Guid), () => _pending.ToggleRevive(op.Guid), "Bring back");
             ReviveToggle = _revive;
             ReviveText = $"Puts {op.Name} back on the roster as the last operator, removes the death and injury effects, and records the current turn as their "
-                         + "recruited turn. Bonds with operators recruited after their death do not exist yet, and the roster's permanent health bonus is not added, so their Health can read lower.";
+                         + "recruited turn. Bonds with operators recruited after their death do not exist yet, and the roster's permanent health bonus is not added, so their Health can read lower." + FullRosterNote;
+        }
+        if (op.Away)
+        {
+            _return = new ToggleActionViewModel(_pending, () => _pending.Returns.Contains(op.Guid), () => _pending.ToggleReturn(op.Guid), "Return to roster");
+            ReturnToggle = _return;
+            ReturnText = $"The story sent {op.Name} away and the game has not brought them back, so they are on no list in the game. This takes them off the "
+                         + "away list and puts them back on the roster as the last operator, with their abilities, bonds and gear as they were. The story's own flags are left alone." + FullRosterNote;
         }
         TreeIncomplete = op.TreeIncomplete && _tab == "focus";
         if (op.TreeIncomplete)
@@ -215,19 +232,21 @@ public sealed partial class PersonnelViewModel : ScreenViewModel
         RefreshSide();
     }
 
+    const string FullRosterNote = " If the roster is full, Roster capacity goes up to fit them (it is listed with the pending changes, where it can be reverted).";
+
     void RefreshSide()
     {
         if (!_byGuid.TryGetValue(_selected, out var op)) return;
         UnspentText = op.Focus != null ? _pending.GetValue(op.Focus).ToString("N0", CultureInfo.InvariantCulture) : "0";
-        var all = _open.View.Personnel.Roster.Concat(_open.View.Personnel.Memorial);
+        var all = _open.View.Personnel.Roster.Concat(_open.View.Personnel.Memorial).Concat(_open.View.Personnel.Away);
         double cross = all.SelectMany(o => o.Bonds.Where(b => b.Cross != null && string.CompareOrdinal(o.Guid, b.Partner) < 0))
                           .Sum(b => _pending.GetValue(b.Cross!));
         CrossText = cross.ToString("N0", CultureInfo.InvariantCulture);
         var order = Order();
         int i = order.ToList().IndexOf(op.Guid);
-        PositionText = op.Dead ? "" : $"Position {i + 1} of {order.Count}. The game's strip follows this order.";
-        CanMoveEarlier = !op.Dead && i > 0;
-        CanMoveLater = !op.Dead && i >= 0 && i < order.Count - 1;
+        PositionText = i < 0 ? "" : $"Position {i + 1} of {order.Count}. The game's strip follows this order.";
+        CanMoveEarlier = i > 0;
+        CanMoveLater = i >= 0 && i < order.Count - 1;
     }
 
     [RelayCommand] void MoveEarlier() => _pending.MoveOperator(_selected, -1, _open.View);
@@ -237,7 +256,7 @@ public sealed partial class PersonnelViewModel : ScreenViewModel
     {
         _pending.Changed -= OnPending;
         Content?.Dispose();
-        _revive?.Dispose(); _fixTree?.Dispose();
+        _revive?.Dispose(); _return?.Dispose(); _fixTree?.Dispose();
         base.Dispose();
     }
 }

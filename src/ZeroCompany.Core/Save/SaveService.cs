@@ -306,6 +306,7 @@ public sealed class SaveService
         // 3) structural actions (change sizes; every ancestor size is fixed up)
         var expected = new HashSet<string>(writes.Values.Select(w => PathKey.Of(GvasFile.PathOf(w.Node))));
         var cut = new CutInfo();
+        _rosterCap = RosterCap(c, patched);                   // as written: a capacity raised in this write makes room for a revive or return
         if (actions.Count > 0) patched = RunActions(c, patched, actions, expected, cut);
         var newGvas = patched.ToBytes();
         bool structural = newGvas.Length != c.Container.Gvas.Length;
@@ -409,6 +410,13 @@ public sealed class SaveService
                     var guid = NormGuid(r.Guid);
                     if (!revived.Add(guid)) throw new EditException("bad operator reference");
                     g = Revive(c, g, guid, touched, cut);
+                    break;
+                }
+                case SaveAction.ReturnOperator ret:
+                {
+                    var guid = NormGuid(ret.Guid);
+                    if (!revived.Add(guid)) throw new EditException("bad operator reference");
+                    g = ReturnAway(c, g, guid, cut);
                     break;
                 }
                 case SaveAction.GrantAbility ga:
@@ -637,12 +645,31 @@ public sealed class SaveService
         var model = c.Model;
         if (!model.Operators.TryGetValue(guid, out var op) || !model.Dead.Contains(guid))
             throw new EditException("That operator is not among the fallen; re-open the save.");
-        int cap = (int)Math.Round(model.Fact("Facts.Values.MaximumRosterCount", 0));
-        try { g = ReviveOps.Revive(g, guid, cap == 0 ? null : cap, cut, touched); }
+        try { g = ReviveOps.Revive(g, guid, _rosterCap, cut, touched); }
         catch (GvasException e) { throw new EditException($"{op.Name}: {e.Message}", e); }
         try { g = CompleteFocus(c, g, guid, cut); }                    // a returning operator gets a complete focus tree too
         catch (EditException) { }
         return g;
+    }
+
+    int? _rosterCap;
+
+    /// <summary>Roster capacity after the scalar edits (read before any structural action moves offsets), or null when the save has none.</summary>
+    static int? RosterCap(OpenSave c, GvasFile scalarsPatched)
+    {
+        if (c.Model.Prog.GetValueOrDefault("roster_cap") is { } f && c.Scalars.TryGetValue(f.Id, out var node))
+            return (int)Math.Round(scalarsPatched.GetDouble(node));
+        int cap = (int)Math.Round(c.Model.Fact("Facts.Values.MaximumRosterCount", 0));
+        return cap == 0 ? null : cap;
+    }
+
+    GvasFile ReturnAway(OpenSave c, GvasFile g, string guid, CutInfo cut)
+    {
+        var model = c.Model;
+        if (!model.Operators.TryGetValue(guid, out var op) || !model.Away.Contains(guid))
+            throw new EditException("That operator is not away; re-open the save.");
+        try { return ReviveOps.ReturnAway(g, guid, _rosterCap, cut); }
+        catch (GvasException e) { throw new EditException($"{op.Name}: {e.Message}", e); }
     }
 
     GvasFile Grant(OpenSave c, GvasFile g, string guid, string tag, int level, CutInfo cut)
@@ -831,21 +858,28 @@ public sealed class SaveService
             if (after.Count(e => beforeSet.Contains(e.Guid + e.Asset + e.Count)) != before.Count)
                 throw new EditException("verification failed: an existing inventory entry changed");
         }
-        if (cut.Revived.Count > 0)
+        if (cut.Revived.Count > 0 || cut.Returned.Count > 0)
         {
-            var gone = cut.Revived.ToHashSet();
+            var gone = cut.Revived.ToHashSet();                 // left the fallen
+            var back = cut.Returned.ToHashSet();                // left AwayCharacters
+            var joined = gone.Concat(back).ToHashSet();
             if (!ReviveOps.DeadGuids(g2).ToHashSet().SetEquals(ReviveOps.DeadGuids(old).Where(x => !gone.Contains(x))))
                 throw new EditException("verification failed: the fallen list is not what was intended");
             if (!ReviveOps.DiedMap(g2).Keys.ToHashSet().SetEquals(ReviveOps.DiedMap(old).Keys.Where(x => !gone.Contains(x))))
                 throw new EditException("verification failed: the death records are not what was intended");
+            if (!ReviveOps.NewlyDeadGuids(g2).SequenceEqual(ReviveOps.NewlyDeadGuids(old).Where(x => !gone.Contains(x))))
+                throw new EditException("verification failed: the newly fallen list is not what was intended");
+            if (!ReviveOps.AwayGuids(g2).SequenceEqual(ReviveOps.AwayGuids(old).Where(x => !back.Contains(x))))
+                throw new EditException("verification failed: the away list is not what was intended");
             var ro = ReviveOps.RosterOrder(g2); var ro0 = ReviveOps.RosterOrder(old);
             bool rosterOk = cut.Roster != null                    // reordered too: the order itself is checked against cut.Roster below
-                ? ro.Count == ro0.Count + gone.Count && ro.ToHashSet().SetEquals(ro0.Concat(gone))
-                : ro.Take(ro0.Count).SequenceEqual(ro0) && ro.Skip(ro0.Count).ToHashSet().SetEquals(gone);
+                ? ro.Count == ro0.Count + joined.Count && ro.ToHashSet().SetEquals(ro0.Concat(joined))
+                : ro.Count == ro0.Count + joined.Count && ro.Take(ro0.Count).SequenceEqual(ro0) && ro.Skip(ro0.Count).ToHashSet().SetEquals(joined);
             if (!rosterOk) throw new EditException("verification failed: the roster is not what was intended");
+            // every recruited turn the save had is unchanged; the only new ones belong to operators who joined, and they all have one
             var recBefore = ReviveOps.RecruitedMap(old); var recAfter = ReviveOps.RecruitedMap(g2);
-            var rest = recAfter.Where(kv => !gone.Contains(kv.Key)).ToDictionary(kv => kv.Key, kv => kv.Value);
-            if (rest.Count != recBefore.Count || rest.Any(kv => !recBefore.TryGetValue(kv.Key, out var v) || v != kv.Value) || !gone.IsSubsetOf(recAfter.Keys))
+            if (recBefore.Any(kv => !recAfter.TryGetValue(kv.Key, out var v) || v != kv.Value)
+                || recAfter.Keys.Any(k => !recBefore.ContainsKey(k) && !joined.Contains(k)) || !joined.IsSubsetOf(recAfter.Keys))
                 throw new EditException("verification failed: the recruited turns are not what was intended");
             foreach (var gid in gone)
             {

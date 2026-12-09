@@ -12,6 +12,8 @@ public sealed class CutInfo
     public List<string>? FactTags { get; set; }
     /// <summary>GUIDs brought back from the fallen.</summary>
     public List<string> Revived { get; } = new();
+    /// <summary>GUIDs brought back from AwayCharacters.</summary>
+    public List<string> Returned { get; } = new();
     public List<(string Guid, Dictionary<string, List<byte[]>> Expected)> Focus { get; } = new();
     /// <summary>Abilities given to an operator: (operator guid, ability tag, the tier record copied in).</summary>
     public List<(string Guid, string Tag, byte[] Record)> Granted { get; } = new();
