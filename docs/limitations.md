@@ -50,9 +50,11 @@
   was built by comparing a fallen operator with the living roster, not from a save the game wrote itself. A returning operator
   has no bonds with anyone recruited after their death and none of the roster's permanent health progression, so their Health
   can read lower than the others'.
-- **Return to roster** (an operator the story sent away) only moves them from the save's away list to the roster; the facts of the
-  story arc that sent them away are left as they were, so that arc may still read as unfinished. It was built from a save where the
-  return task had finished without bringing the operator back, not from one the game wrote after a return.
+- **Return to roster** (an operator the story sent away) moves them from the save's away list to the roster and clears their
+  `Facts.States.Away.<name>` fact, as the game does when a hero comes back. The other facts of the story arc that sent them away are
+  left as they were, so that arc may still read as unfinished. It was built from a save where the return task had finished without
+  bringing the operator back, compared with another hero the game itself had brought back. A save returned with 1.5.2 keeps the
+  away fact (and the datapad about the operator leaving); the editor has no way to clear it afterwards.
 - Linux and macOS are less tested than Windows ([platforms.md](platforms.md)).
 
 ## Combat tab

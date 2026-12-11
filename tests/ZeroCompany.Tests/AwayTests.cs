@@ -29,8 +29,26 @@ public class AwayTests
         Prop(name, Tn("MapProperty", Tn("StructProperty", Tn("Guid")), Tn("IntProperty")),
             Cat(I32(0), I32(entries.Length), Cat(entries.Select(e => Cat(G(e.Guid), I32(e.Turn))).ToArray())));
 
+    static byte[] FactTags(params string[] tags) =>
+        Prop("FactTags", Tn("StructProperty", Tn("GameplayTagContainer", Tn("/Script/GameplayTags"))),
+            Cat(I32(tags.Length), Cat(tags.Select(Fs).ToArray())));
+
+    static readonly Dictionary<string, string> Classes = new()
+    {
+        [A] = "Char_Hero_LucoLookalike_Soldier_C", [B] = "Char_Hero_Trick_Soldier_C",
+        [Luco] = "Char_Hero_LucoBronc_Sniper_C", [Fallen] = "Char_Clone_Assault_C",
+    };
+
+    /// <summary>The fact tags of the reporter's save around Luco's arc (Jae came back through the game: no away fact left).</summary>
+    static readonly string[] ArcTags =
+    {
+        "Facts.States.InRoster.Luco", "BitReactor.Tutorials.Hub.Away.Jae", "Facts.States.InRoster.Jae",
+        "Facts.States.Away.Luco", "BitReactor.Tutorials.Hub.Away.Luco", "Facts.Strategy.Operations.Failed.HM_Luco_010",
+    };
+
     /// <summary>A save with roster A, B; Luco away (recruited turn 16); <paramref name="fallen"/> dead; character records for everyone.</summary>
-    static GvasFile Save(bool withAwayList = true, bool lucoRecruited = true, bool lucoRecord = true, bool newlyDead = false)
+    static GvasFile Save(bool withAwayList = true, bool lucoRecruited = true, bool lucoRecord = true, bool newlyDead = false,
+        string[]? tags = null)
     {
         var recruited = new List<(string, int)> { (A, 1), (B, 2) };
         if (lucoRecruited) recruited.Add((Luco, 16));
@@ -41,12 +59,15 @@ public class AwayTests
             newlyDead ? GuidArray("NewlyDeadCharacters", Fallen) : Array.Empty<byte>(),
             withAwayList ? GuidArray("AwayCharacters", Luco) : Array.Empty<byte>(),
             TurnMap("CharacterIDsToDiedTurns", (Fallen, 30)),
-            TurnMap("CharacterIDsToRecruitedTurns", recruited.ToArray())));
+            TurnMap("CharacterIDsToRecruitedTurns", recruited.ToArray()),
+            tags != null ? FactTags(tags) : Array.Empty<byte>()));
         var who = new List<string> { A, B, Fallen };
         if (lucoRecord) who.Add(Luco);
+        var wrappers = who.Select((h, i) => Cat(IntProp("Index", i),
+            NestedArchive("ArchiveBytes", StructProp("CharacterData", StrProp("CharacterClassName", Classes[h])))));
         var chars = StructProp("CharacterDataWrapper", NestedArchive("ArchiveBytes", Cat(
             GuidArray("CharacterGuids", who.ToArray()),
-            StructArray("ObjectWrappers", who.Select((_, i) => IntProp("Index", i))))), "ObjectWrapper");
+            StructArray("ObjectWrappers", wrappers))), "ObjectWrapper");
         var gi = StructProp("GameInstanceSaveGameWrapper", NestedArchive("ArchiveBytes", Cat(strategy, chars)), "ObjectWrapper");
         return new GvasFile(Gvas(gi));
     }
@@ -67,6 +88,44 @@ public class AwayTests
         Assert.Equal(3, ReviveOps.RecruitedMap(g2).Count);
         Assert.Equal(new[] { Fallen }, ReviveOps.DeadGuids(g2));                 // the fallen are not touched
         Assert.Equal(new[] { Luco }, cut.Returned);
+    }
+
+    [Fact]
+    public void Returning_clears_only_that_operators_away_fact()
+    {
+        // the game drops Facts.States.Away.<name> when a hero comes back; left in place, the datapad about their leaving stays up
+        var cut = new CutInfo();
+        var g2 = new GvasFile(ReviveOps.ReturnAway(Save(tags: ArcTags), Luco, null, cut).Data);
+        var want = ArcTags.Where(t => t != "Facts.States.Away.Luco").ToList();
+        Assert.Equal(want, CoilOps.Tags(g2));                                   // order kept; the tutorial tag (already read) stays
+        Assert.Equal(want, cut.FactTags);
+        Assert.Equal(new[] { A, B, Luco }, ReviveOps.RosterOrder(g2));
+    }
+
+    [Fact]
+    public void An_away_fact_is_matched_by_the_heros_first_name_only()
+    {
+        var g = Save();
+        Assert.Equal("Facts.States.Away.Luco", ReviveOps.AwayFact(g, Luco, ArcTags));
+        Assert.Null(ReviveOps.AwayFact(g, Luco, new[] { "Facts.States.Away.Lu", "Facts.States.Away.Jae" }));   // "Lu" is not a word of LucoBronc
+        Assert.Null(ReviveOps.AwayFact(g, B, ArcTags));                                     // Trick is not away
+        Assert.Null(ReviveOps.AwayFact(g, Fallen, new[] { "Facts.States.Away.Clone" }));     // not a hero
+        Assert.Null(ReviveOps.AwayFact(g, Luco, new[] { "Facts.States.Away.Luco", "Facts.States.Away.LucoBronc" }));   // ambiguous
+    }
+
+    [Fact]
+    public void Returning_without_fact_tags_or_an_away_fact_changes_no_tags()
+    {
+        var cut = new CutInfo();
+        var g2 = new GvasFile(ReviveOps.ReturnAway(Save(), Luco, null, cut).Data);
+        Assert.Null(cut.FactTags);
+        Assert.Empty(CoilOps.Tags(g2));
+
+        var tags = new[] { "Facts.States.InRoster.Luco" };
+        cut = new CutInfo();
+        g2 = new GvasFile(ReviveOps.ReturnAway(Save(tags: tags), Luco, null, cut).Data);
+        Assert.Null(cut.FactTags);
+        Assert.Equal(tags, CoilOps.Tags(g2));
     }
 
     [Theory]

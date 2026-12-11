@@ -5,6 +5,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+- **Return to roster clears the away datapad.** An operator returned with 1.5.2 was back on the roster, but the datapad about them
+  leaving stayed up, because the save still marked them away (`Facts.States.Away.Luco`). Return to roster now clears that fact too,
+  as the game does when it brings a hero back itself. Saves already returned with 1.5.2 keep the datapad. (#34)
+
 ## [1.5.2] - 2026-12-09
 
 ### Added

@@ -85,16 +85,22 @@ public static class CoilOps
             }
             else neu.Add(t);
         }
+        touched.Add(PathKey.Of(GvasFile.PathOf(node)));
+        cut.FactTags = neu;
+        return g.ReplaceValue(node, EncodeTags(neu));
+    }
+
+    /// <summary>FactTags bytes for <paramref name="tags"/>: int32 count, then one FString per tag.</summary>
+    public static byte[] EncodeTags(IReadOnlyList<string> tags)
+    {
         var ms = new MemoryStream();
-        ms.Write(BitConverter.GetBytes(neu.Count));
-        foreach (var t in neu)
+        ms.Write(BitConverter.GetBytes(tags.Count));
+        foreach (var t in tags)
         {
             ms.Write(BitConverter.GetBytes(t.Length + 1));
             ms.Write(Encoding.ASCII.GetBytes(t));
             ms.WriteByte(0);
         }
-        touched.Add(PathKey.Of(GvasFile.PathOf(node)));
-        cut.FactTags = neu;
-        return g.ReplaceValue(node, ms.ToArray());
+        return ms.ToArray();
     }
 }
