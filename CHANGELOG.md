@@ -5,6 +5,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.5.3] - 2026-12-11
+
 ### Fixed
 - **Return to roster clears the away datapad.** An operator returned with 1.5.2 was back on the roster, but the datapad about them
   leaving stayed up, because the save still marked them away (`Facts.States.Away.Luco`). Return to roster now clears that fact too,
@@ -479,7 +481,8 @@ The test suite runs in CI on Python 3.10-3.14. A game update may change the save
 ### Known limitations
 - Windows only. No Medbay/injury editing, no adding items or abilities, no computed combat stats.
 
-[Unreleased]: https://github.com/starmast/zero-company-save-editor/compare/v1.5.2...HEAD
+[Unreleased]: https://github.com/starmast/zero-company-save-editor/compare/v1.5.3...HEAD
+[1.5.3]: https://github.com/starmast/zero-company-save-editor/compare/v1.5.2...v1.5.3
 [1.5.2]: https://github.com/starmast/zero-company-save-editor/compare/v1.5.1...v1.5.2
 [1.5.1]: https://github.com/starmast/zero-company-save-editor/compare/v1.5.0...v1.5.1
 [1.5.0]: https://github.com/starmast/zero-company-save-editor/compare/v1.4.1...v1.5.0
