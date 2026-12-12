@@ -19,6 +19,7 @@ public sealed class PendingChanges
     readonly Dictionary<string, double> _linkedDelta = new();         // field id -> how far its edits have moved the field that follows it
     readonly List<string> _starts = new(), _expedites = new(), _heals = new(), _treeFixes = new(), _revives = new(), _returns = new();
     readonly Dictionary<string, string> _coil = new();
+    readonly SortedDictionary<string, bool> _facts = new(StringComparer.Ordinal);            // Advanced: story fact -> set (true) or clear (false)
     readonly Dictionary<(string Kind, int Tier), int> _market = new();                      // Den: (mods/utility, tier) -> items per Black Market refresh
     readonly Dictionary<(string Guid, string Type, int Slot), string?> _equips = new();             // Personnel: (operator, utility|mod, slot) -> item guid to hold (null = empty)
     readonly Dictionary<string, string?> _weaponCopies = new();                            // Personnel: operator -> donor operator (null = automatic) for a weapon copy
@@ -79,6 +80,8 @@ public sealed class PendingChanges
     public IReadOnlyDictionary<(string Kind, int Tier), int> MarketTables => _market;
     public IReadOnlyDictionary<string, string> CampaignOptions => _options;
     public IReadOnlyDictionary<string, string> CoilChanges => _coil;
+    /// <summary>Story facts to set (true) or clear (false).</summary>
+    public IReadOnlyDictionary<string, bool> FactChanges => _facts;
     public IReadOnlyDictionary<int, bool> DeadChanges => _dead;
     public IReadOnlyDictionary<int, string> ObjectiveChanges => _objectives;
     public IReadOnlyDictionary<int, string> TeamChanges => _teams;
@@ -102,7 +105,7 @@ public sealed class PendingChanges
     public int Count => _edits.Count + ActionCount;
 
     public int ActionCount => _starts.Count + _expedites.Count + _heals.Count + _revives.Count + _returns.Count + _treeFixes.Count + _grants.Count + _traits.Count + _stats.Count +_weaponCopies.Count + _equips.Count + _gearSlots.Count + _market.Count
-                              + _options.Count + _coil.Count + (RosterOrderOverride != null ? 1 : 0)
+                              + _options.Count + _coil.Count + _facts.Count + (RosterOrderOverride != null ? 1 : 0)
                               + _dead.Count + _effectRemovals.Count + _effectCopies.Count + _objectives.Count + _teams.Count + _groups.Count + _triggers.Count + _spawnSet.Count + _turn.Count + _round.Count + _squadAdds.Count + _itemAdds.Count + _missionSets.Count + _operationAges.Count + _zoneClaims.Count + _profileAdds.Count + _missionTurns.Count + _missionCrisis.Count + _sceneryRestores.Count + _sceneryDestroys.Count;
 
     void Raise() => Changed?.Invoke();
@@ -203,7 +206,7 @@ public sealed class PendingChanges
     {
         _autoCap = null;
         _edits.Clear(); _noLink.Clear(); _linkedDelta.Clear(); _starts.Clear(); _expedites.Clear(); _heals.Clear();
-        _revives.Clear(); _returns.Clear(); _treeFixes.Clear(); _grants.Clear(); _traits.Clear(); _stats.Clear();_weaponCopies.Clear(); _equips.Clear(); _gearSlots.Clear(); _market.Clear(); _options.Clear(); _coil.Clear(); RosterOrderOverride = null;
+        _revives.Clear(); _returns.Clear(); _treeFixes.Clear(); _grants.Clear(); _traits.Clear(); _stats.Clear();_weaponCopies.Clear(); _equips.Clear(); _gearSlots.Clear(); _market.Clear(); _options.Clear(); _coil.Clear(); _facts.Clear(); RosterOrderOverride = null;
         _dead.Clear(); _effectRemovals.Clear(); _effectCopies.Clear(); _objectives.Clear(); _teams.Clear(); _groups.Clear(); _triggers.Clear(); _spawnSet.Clear(); _turn.Clear(); _round.Clear(); _squadAdds.Clear(); _itemAdds.Clear(); _missionSets.Clear(); _operationAges.Clear(); _zoneClaims.Clear(); _profileAdds.Clear(); _missionTurns.Clear(); _missionCrisis.Clear(); _sceneryRestores.Clear(); _sceneryDestroys.Clear();
     }
 
@@ -371,6 +374,13 @@ public sealed class PendingChanges
         Raise();
     }
 
+    /// <summary>Set (true) or clear (false) a story fact, or pass null to leave it as saved.</summary>
+    public void SetFact(string tag, bool? set)
+    {
+        if (set == null) _facts.Remove(tag); else _facts[tag] = set.Value;
+        Raise();
+    }
+
     // ---- combat ----------------------------------------------------------------------
     /// <summary>A wanted value equal to the saved one is no change, so it is dropped rather than stored.</summary>
     static void SetOrClear<K, V>(Dictionary<K, V> d, K key, V wanted, V saved) where K : notnull
@@ -535,6 +545,9 @@ public sealed class PendingChanges
         @out.AddRange(_missionSets.OrderBy(kv => kv.Key, StringComparer.Ordinal).Select(kv => (SaveAction)new SaveAction.SetMissionSpawnSet(kv.Key, kv.Value)));
         if (FullOverride() is { } order) @out.Add(new SaveAction.ReorderRoster(order));             // after the revives, so it can place them
         if (_coil.Count > 0) @out.Add(new SaveAction.RemoveCoilUpgrades(_coil.Select(kv => new CoilChange(kv.Key, kv.Value)).ToList()));
+        if (_facts.Count > 0)                                                                       // last: the edits above may set or clear facts too
+            @out.Add(new SaveAction.EditFactTags(_facts.Where(kv => kv.Value).Select(kv => kv.Key).ToList(),
+                                                 _facts.Where(kv => !kv.Value).Select(kv => kv.Key).ToList()));
         return @out;
     }
 
@@ -661,6 +674,7 @@ public sealed class PendingChanges
             @out.Add(new PendingLine("Galaxy", "", null, null,
                 "Remove Coil upgrade" + (_coil.Count == 1 ? ": " : "s: ") + string.Join(", ", _coil.Select(Label))));
         }
+        foreach (var (tag, set) in _facts) @out.Add(new PendingLine("Advanced", "", null, null, (set ? "Set story fact " : "Clear story fact ") + tag));
         return @out;
     }
 }

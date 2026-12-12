@@ -66,11 +66,12 @@ public static class ReviveOps
     /// <summary>The fact tag the game holds while a hero is away, e.g. <c>Facts.States.Away.Luco</c>.</summary>
     public const string AwayFactPrefix = "Facts.States.Away.";
     static readonly Regex HeroBody = new(@"^Char_Hero_([A-Za-z0-9]+)_", RegexOptions.Compiled);
+    static readonly Regex FirstWord = new(@"^(?:[A-Z]+(?![a-z])|[A-Z][a-z0-9]*)", RegexOptions.Compiled);
 
     /// <summary>
     /// The <c>Facts.States.Away.&lt;name&gt;</c> tag among <paramref name="tags"/> that belongs to <paramref name="guid"/>, or null.
-    /// The game names a hero by the first word of their class (<c>Luco</c> for <c>Char_Hero_LucoBronc_Sniper_C</c>), so the tag
-    /// is the one whose name starts the class's name; null unless exactly one fits.
+    /// The game names a hero by the first word of their class (<c>Luco</c> for <c>Char_Hero_LucoBronc_Sniper_C</c>, <c>HAWKS</c> for
+    /// <c>Char_Hero_HAWKS_Control_C</c>); the whole name (<c>LucoBronc</c>) is accepted too. Null unless exactly one tag fits.
     /// </summary>
     public static string? AwayFact(GvasFile g, string guid, IEnumerable<string> tags)
     {
@@ -81,11 +82,11 @@ public static class ReviveOps
         var m = cls == null ? null : HeroBody.Match(g.GetStr(cls));
         if (m == null || !m.Success) return null;
         var body = m.Groups[1].Value;
+        var first = FirstWord.Match(body).Value;
         var fits = tags.Where(t => t.StartsWith(AwayFactPrefix, StringComparison.Ordinal)).Where(t =>
         {
             var name = t[AwayFactPrefix.Length..];
-            return name.Length > 0 && body.StartsWith(name, StringComparison.Ordinal)
-                && (body.Length == name.Length || char.IsUpper(body[name.Length]));
+            return name.Length > 0 && (name.Equals(first, StringComparison.OrdinalIgnoreCase) || name.Equals(body, StringComparison.OrdinalIgnoreCase));
         }).Distinct().ToList();
         return fits.Count == 1 ? fits[0] : null;
     }

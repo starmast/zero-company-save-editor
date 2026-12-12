@@ -5,12 +5,21 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
-## [1.5.3] - 2026-12-11
+## [1.5.3] - 2026-12-12
+
+### Added
+- **Story facts.** A new **Story facts** tab in Advanced lists the save's story facts: the flags the game checks to decide what the
+  story does next (who is away, operations finished, cinematics and tutorials seen, Coil crisis states), grouped and filterable. Any
+  of them can be cleared, and a fact can be set by name; a name the save mentions nowhere else gets a spelling warning. It is a repair
+  tool: clearing or setting the wrong fact can make the game replay or skip part of the story. Known leftovers are listed first with
+  the reason, such as the away fact of a hero who is back on the roster. On the command line: `zc save facts <save> [text]` lists
+  them, and `zc edit do <save> fact <set|clear|keep> <fact>` changes one (`fact clear leftovers` clears every known leftover).
 
 ### Fixed
 - **Return to roster clears the away datapad.** An operator returned with 1.5.2 was back on the roster, but the datapad about them
   leaving stayed up, because the save still marked them away (`Facts.States.Away.Luco`). Return to roster now clears that fact too,
-  as the game does when it brings a hero back itself. Saves already returned with 1.5.2 keep the datapad. (#34)
+  as the game does when it brings a hero back itself. For a save already returned with 1.5.2, **Story facts** lists the leftover
+  fact; clear it there, or with `zc edit do <save> fact clear leftovers`. (#34)
 
 ## [1.5.2] - 2026-12-09
 

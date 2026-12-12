@@ -47,6 +47,8 @@ public abstract record SaveAction
     public sealed record SetCampaignOption(string Key, string Tag) : SaveAction;
     public sealed record ReorderRoster(IReadOnlyList<string> Order) : SaveAction;
     public sealed record RemoveCoilUpgrades(IReadOnlyList<CoilChange> Changes) : SaveAction;
+    /// <summary>Set (<paramref name="Add"/>) and clear (<paramref name="Remove"/>) story facts in StrategyData.FactTags.</summary>
+    public sealed record EditFactTags(IReadOnlyList<string> Add, IReadOnlyList<string> Remove) : SaveAction;
     /// <summary>Give the squad <c>Copies</c> new copies of an item it may never have had (a utility item or weapon mod, by asset name).</summary>
     public sealed record AddInventoryItem(string Asset, int Copies) : SaveAction;
     /// <summary>Set how many cycles a Holotable operation has been on offer (0 = fresh), which decides how long it has left.</summary>

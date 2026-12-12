@@ -271,6 +271,25 @@ public sealed class CoilView
     public List<CoilRowView> Active { get; init; } = new();
 }
 
+/// <summary>One story fact (a flag in StrategyData.FactTags) that is set.</summary>
+public sealed class FactRowView
+{
+    public string Tag { get; init; } = "";
+    /// <summary>Its first two words, e.g. Facts.States.</summary>
+    public string Group { get; init; } = "";
+    /// <summary>Why it may be worth removing, or "".</summary>
+    public string Note { get; init; } = "";
+    /// <summary>A known leftover (an away fact of a hero back on the roster).</summary>
+    public bool Leftover { get; init; }
+}
+
+public sealed class FactsView
+{
+    /// <summary>False when the save has no story facts or they are not in the layout the editor knows (nothing can be edited).</summary>
+    public bool Readable { get; init; }
+    public List<FactRowView> Set { get; init; } = new();
+}
+
 public sealed class UpgradeNodeView
 {
     public string Name { get; init; } = "";
@@ -404,5 +423,6 @@ public sealed class SaveView
     public MedbayView Medbay { get; init; } = new();
     public GalaxyView Galaxy { get; init; } = new();
     public CoilView Coil { get; init; } = new();
+    public FactsView Facts { get; init; } = new();
     public UpgradesView? Upgrades { get; init; }
 }

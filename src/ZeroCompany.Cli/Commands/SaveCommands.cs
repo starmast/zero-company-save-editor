@@ -20,6 +20,7 @@ static class SaveCommands
                                                  property tree below a path, e.g. TacticalSaveGameWrapper/ArchiveBytes/CharacterInfos/[6]
           zc save weapons <save>                 each operator's weapon parts, and which weapons have lost their mesh data
           zc save loadout <save>                 each operator's utility and weapon mod slots and what is in them
+          zc save facts <save> [text]            story facts that are set (the flags the game checks), grouped; known leftovers marked
           zc save check <save>...                round-trip and consistency checks (exit 1 on any problem)
 
         <save> is a file path, a file-name fragment ("Brentaal"), a save name ("COMBAT BASE 4.0"), or "latest". --json is available on list and check.
@@ -82,12 +83,34 @@ static class SaveCommands
                 CaptureWeapon(save, a.Take("zc save capture-weapon <save> <operator> <name> <file>"), a.Take("zc save capture-weapon <save> <operator> <name> <file>"), a.Take("zc save capture-weapon <save> <operator> <name> <file>"));
                 return 0;
             }
+            case "facts":
+            {
+                NoJson(a, cmd);
+                var doc = SaveDocument.Open(ws, a.Take("zc save facts <save> [text]"));
+                Facts(doc, a.TakeOptional() ?? "");
+                return 0;
+            }
             case "check": return Check(a);
             default: throw new ZcException($"unknown command 'zc save {cmd}' (zc save --help)");
         }
     }
 
     static void NoJson(CliArgs a, string cmd) { if (a.Json) throw new ZcException($"--json is not available for 'zc save {cmd}'"); }
+
+    static void Facts(SaveDocument doc, string filter)
+    {
+        var g = doc.Gvas;
+        var tags = FactTagOps.Read(g) ?? throw new ZcException("this save has no story facts the editor can read");
+        var leftover = FactTagOps.LeftoverAway(g, tags);
+        var shown = tags.Where(t => filter.Length == 0 || t.Contains(filter, StringComparison.OrdinalIgnoreCase)).ToList();
+        Console.WriteLine($"{shown.Count} of {tags.Count} story facts set" + (filter.Length > 0 ? $" matching '{filter}'" : ""));
+        foreach (var grp in shown.GroupBy(FactTagOps.GroupOf).OrderBy(x => x.Key, StringComparer.Ordinal))
+        {
+            Console.WriteLine($"{grp.Key} ({grp.Count()})");
+            foreach (var t in grp.OrderBy(x => x, StringComparer.Ordinal))
+                Console.WriteLine("  " + t + (leftover.ContainsKey(t) ? "   <- leftover: that hero is back on the roster (zc edit do <save> fact clear leftovers)" : ""));
+        }
+    }
 
     static void Weapons(SaveDocument doc)
     {

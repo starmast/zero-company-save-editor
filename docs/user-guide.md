@@ -177,6 +177,14 @@ unlocked achievements.
 Every editable value as a flat list, grouped the way the save stores it, with a filter, plus a raw property tree that lets you
 edit numbers in place. Use with care.
 
+**Story facts** lists the flags the game checks to decide what the story does next (`Facts.States.InRoster.Luco`,
+`Facts.Strategy.Operations.Completed.OT_Luco_005`, cinematics and tutorials seen, Coil crisis states), grouped by their first two words
+and filterable. **Clear** queues a fact to be removed. The box at the top sets one by name; a name the save mentions nowhere else gets a
+spelling warning, though the game does set some such facts. Known leftovers come first with the reason, such as the away fact of a hero
+who is back on the roster (it keeps the datapad about them leaving up). Use it to repair a save: the wrong change can make the game
+replay or skip part of the story ([limits](limitations.md)). From the command line: `zc save facts <save> [text]`, and
+`zc edit do <save> fact <set|clear|keep> <fact>` or `fact clear leftovers`.
+
 ## Game data
 Real names, descriptions and costs; see [game-data.md](game-data.md).
 

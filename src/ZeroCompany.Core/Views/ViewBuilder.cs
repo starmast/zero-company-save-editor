@@ -41,6 +41,7 @@ public static class ViewBuilder
             Medbay = Medbay(m, portraits),
             Galaxy = Galaxy(m),
             Coil = CoilUpgrades(m),
+            Facts = Facts(m),
             Upgrades = upgrades != null ? UpgradesScreen(m, upgrades) : null,
         };
     }
@@ -370,6 +371,25 @@ public static class ViewBuilder
             Choices = choices.Select(c => (c, CombatOps.SpawnSetLabel(c) + (CombatOps.IsOtherFaction(x.SpawnSet, c) ? " (other faction)" : ""))).ToList(),
         };
     }).ToList();
+
+    /// <summary>The story facts that are set, in saved order, with the known leftovers marked.</summary>
+    public static FactsView Facts(SaveModel m)
+    {
+        var tags = FactTagOps.Read(m.G);
+        if (tags == null) return new FactsView();
+        var leftover = FactTagOps.LeftoverAway(m.G, tags);
+        return new FactsView
+        {
+            Readable = true,
+            Set = tags.Select(t => new FactRowView
+            {
+                Tag = t, Group = FactTagOps.GroupOf(t), Leftover = leftover.ContainsKey(t),
+                Note = leftover.TryGetValue(t, out var guid)
+                    ? $"Leftover: {m.NameOf(guid)} is back on the roster, but this still marks them away (it keeps the datapad about them leaving up). The game clears it when it brings a hero back."
+                    : "",
+            }).ToList(),
+        };
+    }
 
     /// <summary>Permanent Coil enemy upgrades (gained by failing Crisis missions); each can be removed.</summary>
     public static CoilView CoilUpgrades(SaveModel m)
