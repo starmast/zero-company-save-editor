@@ -332,6 +332,45 @@ public class ScreenTests
     }
 
     [SkippableFact]
+    public void Story_facts_are_listed_and_can_be_cleared_and_set()
+    {
+        using var rig = Open("advanced");
+        Skip.IfNot(rig.Main.Session.Current!.View.Facts.Readable, "the sample save has no readable story facts");
+        Headless.Run(() => rig.Main.Navigate("advanced", AdvancedViewModel.FactsTab));
+        var vm = Assert.IsType<AdvancedViewModel>(rig.Main.Screen);
+        Assert.True(vm.IsFacts);
+        Assert.False(vm.IsFields);
+        Assert.NotEmpty(vm.FactGroups);
+        rig.Shot("18-advanced-facts");
+
+        var row = vm.FactGroups[0].Rows[0];
+        var tag = row.Tag;
+        Headless.Run(() => row.Clear.Command.Execute(null));
+        Assert.False(rig.Main.Session.Pending.FactChanges[tag]);
+        Assert.True(row.Clear.IsOn);
+
+        Headless.Run(() => { vm.NewFact = tag; vm.SetFactCommand.Execute(null); });
+        Assert.Contains("already set", vm.FactMessage);
+        Headless.Run(() => { vm.NewFact = "not a fact"; vm.SetFactCommand.Execute(null); });
+        Assert.Contains("Not a fact name", vm.FactMessage);
+        const string added = "Facts.EditorTest.Zz";
+        Headless.Run(() => { vm.NewFact = added; vm.SetFactCommand.Execute(null); });
+        Assert.Contains("nowhere else", vm.FactMessage);                    // queued, with a spelling hint
+        Assert.Equal(new[] { added }, vm.AddedFacts.Select(a => a.Tag));
+        Assert.Equal(2, rig.Main.PendingBar.Count);
+
+        Headless.Run(() => vm.Filter = "zzzz-nothing");
+        Assert.True(vm.NothingMatches);
+        Headless.Run(() => vm.Filter = "");
+
+        Headless.RunAsync(() => rig.Main.ApplyAsync(copy: false, force: false)).GetAwaiter().GetResult();
+        Assert.Equal("ok", rig.Main.BannerKind);
+        var now = rig.Main.Session.Current!.View.Facts.Set.Select(f => f.Tag).ToList();
+        Assert.DoesNotContain(tag, now);
+        Assert.Equal(added, now.Last());                                      // the game appends; so does the editor
+    }
+
+    [SkippableFact]
     public void Without_game_data_upgrade_tiers_spread_across_the_timeline_and_a_hint_is_shown()
     {
         Skip.If(Repo.SampleSave() == null, "no sample save");

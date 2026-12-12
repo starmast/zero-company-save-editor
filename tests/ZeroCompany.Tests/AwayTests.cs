@@ -29,8 +29,26 @@ public class AwayTests
         Prop(name, Tn("MapProperty", Tn("StructProperty", Tn("Guid")), Tn("IntProperty")),
             Cat(I32(0), I32(entries.Length), Cat(entries.Select(e => Cat(G(e.Guid), I32(e.Turn))).ToArray())));
 
+    static byte[] FactTags(params string[] tags) =>
+        Prop("FactTags", Tn("StructProperty", Tn("GameplayTagContainer", Tn("/Script/GameplayTags"))),
+            Cat(I32(tags.Length), Cat(tags.Select(Fs).ToArray())));
+
+    static readonly Dictionary<string, string> Classes = new()
+    {
+        [A] = "Char_Hero_LucoLookalike_Soldier_C", [B] = "Char_Hero_Trick_Soldier_C",
+        [Luco] = "Char_Hero_LucoBronc_Sniper_C", [Fallen] = "Char_Clone_Assault_C",
+    };
+
+    /// <summary>The fact tags of the reporter's save around Luco's arc (Jae came back through the game: no away fact left).</summary>
+    static readonly string[] ArcTags =
+    {
+        "Facts.States.InRoster.Luco", "BitReactor.Tutorials.Hub.Away.Jae", "Facts.States.InRoster.Jae",
+        "Facts.States.Away.Luco", "BitReactor.Tutorials.Hub.Away.Luco", "Facts.Strategy.Operations.Failed.HM_Luco_010",
+    };
+
     /// <summary>A save with roster A, B; Luco away (recruited turn 16); <paramref name="fallen"/> dead; character records for everyone.</summary>
-    static GvasFile Save(bool withAwayList = true, bool lucoRecruited = true, bool lucoRecord = true, bool newlyDead = false)
+    static GvasFile Save(bool withAwayList = true, bool lucoRecruited = true, bool lucoRecord = true, bool newlyDead = false,
+        string[]? tags = null)
     {
         var recruited = new List<(string, int)> { (A, 1), (B, 2) };
         if (lucoRecruited) recruited.Add((Luco, 16));
@@ -41,12 +59,15 @@ public class AwayTests
             newlyDead ? GuidArray("NewlyDeadCharacters", Fallen) : Array.Empty<byte>(),
             withAwayList ? GuidArray("AwayCharacters", Luco) : Array.Empty<byte>(),
             TurnMap("CharacterIDsToDiedTurns", (Fallen, 30)),
-            TurnMap("CharacterIDsToRecruitedTurns", recruited.ToArray())));
+            TurnMap("CharacterIDsToRecruitedTurns", recruited.ToArray()),
+            tags != null ? FactTags(tags) : Array.Empty<byte>()));
         var who = new List<string> { A, B, Fallen };
         if (lucoRecord) who.Add(Luco);
+        var wrappers = who.Select((h, i) => Cat(IntProp("Index", i),
+            NestedArchive("ArchiveBytes", StructProp("CharacterData", StrProp("CharacterClassName", Classes[h])))));
         var chars = StructProp("CharacterDataWrapper", NestedArchive("ArchiveBytes", Cat(
             GuidArray("CharacterGuids", who.ToArray()),
-            StructArray("ObjectWrappers", who.Select((_, i) => IntProp("Index", i))))), "ObjectWrapper");
+            StructArray("ObjectWrappers", wrappers))), "ObjectWrapper");
         var gi = StructProp("GameInstanceSaveGameWrapper", NestedArchive("ArchiveBytes", Cat(strategy, chars)), "ObjectWrapper");
         return new GvasFile(Gvas(gi));
     }
@@ -67,6 +88,119 @@ public class AwayTests
         Assert.Equal(3, ReviveOps.RecruitedMap(g2).Count);
         Assert.Equal(new[] { Fallen }, ReviveOps.DeadGuids(g2));                 // the fallen are not touched
         Assert.Equal(new[] { Luco }, cut.Returned);
+    }
+
+    [Fact]
+    public void Returning_clears_only_that_operators_away_fact()
+    {
+        // the game drops Facts.States.Away.<name> when a hero comes back; left in place, the datapad about their leaving stays up
+        var cut = new CutInfo();
+        var g2 = new GvasFile(ReviveOps.ReturnAway(Save(tags: ArcTags), Luco, null, cut).Data);
+        var want = ArcTags.Where(t => t != "Facts.States.Away.Luco").ToList();
+        Assert.Equal(want, CoilOps.Tags(g2));                                   // order kept; the tutorial tag (already read) stays
+        Assert.Equal(want, cut.FactTags);
+        Assert.Equal(new[] { A, B, Luco }, ReviveOps.RosterOrder(g2));
+    }
+
+    [Fact]
+    public void An_away_fact_is_matched_by_the_heros_first_name_only()
+    {
+        var g = Save();
+        Assert.Equal("Facts.States.Away.Luco", ReviveOps.AwayFact(g, Luco, ArcTags));
+        Assert.Null(ReviveOps.AwayFact(g, Luco, new[] { "Facts.States.Away.Lu", "Facts.States.Away.Jae" }));   // "Lu" is not a word of LucoBronc
+        Assert.Null(ReviveOps.AwayFact(g, Luco, new[] { "Facts.States.Away.LucoB" }));
+        Assert.Equal("Facts.States.Away.LucoBronc", ReviveOps.AwayFact(g, Luco, new[] { "Facts.States.Away.LucoBronc" }));
+        Assert.Null(ReviveOps.AwayFact(g, B, ArcTags));                                     // Trick is not away
+        Assert.Null(ReviveOps.AwayFact(g, Fallen, new[] { "Facts.States.Away.Clone" }));     // not a hero
+        Assert.Null(ReviveOps.AwayFact(g, Luco, new[] { "Facts.States.Away.Luco", "Facts.States.Away.LucoBronc" }));   // ambiguous
+    }
+
+    [Fact]
+    public void Returning_without_fact_tags_or_an_away_fact_changes_no_tags()
+    {
+        var cut = new CutInfo();
+        var g2 = new GvasFile(ReviveOps.ReturnAway(Save(), Luco, null, cut).Data);
+        Assert.Null(cut.FactTags);
+        Assert.Empty(CoilOps.Tags(g2));
+
+        var tags = new[] { "Facts.States.InRoster.Luco" };
+        cut = new CutInfo();
+        g2 = new GvasFile(ReviveOps.ReturnAway(Save(tags: tags), Luco, null, cut).Data);
+        Assert.Null(cut.FactTags);
+        Assert.Equal(tags, CoilOps.Tags(g2));
+    }
+
+    [Fact]
+    public void Story_facts_are_cleared_and_appended_in_one_edit()
+    {
+        var cut = new CutInfo(); var touched = new HashSet<string>();
+        var g2 = new GvasFile(FactTagOps.Edit(Save(tags: ArcTags), new[] { "Facts.Test.New" }, new[] { "Facts.States.InRoster.Jae" }, cut, touched).Data);
+        var want = ArcTags.Where(t => t != "Facts.States.InRoster.Jae").Append("Facts.Test.New").ToList();
+        Assert.Equal(want, FactTagOps.Read(g2));
+        Assert.Equal(want, cut.FactTags);
+        Assert.Single(touched);
+    }
+
+    [Fact]
+    public void A_story_fact_edit_that_is_already_done_changes_nothing()
+    {
+        // Return to roster in the same write may already have cleared the fact
+        var g = Save(tags: ArcTags);
+        var cut = new CutInfo();
+        var g2 = FactTagOps.Edit(g, new[] { "Facts.States.InRoster.Luco" }, new[] { "Facts.Not.Set" }, cut, new HashSet<string>());
+        Assert.Same(g, g2);
+        Assert.Null(cut.FactTags);
+    }
+
+    [Fact]
+    public void Story_fact_edits_refuse_bad_names_and_contradictions()
+    {
+        var g = Save(tags: ArcTags);
+        Assert.Throws<GvasException>(() => FactTagOps.Edit(g, new[] { "no dots" }, Array.Empty<string>(), new CutInfo(), new HashSet<string>()));
+        Assert.Throws<GvasException>(() => FactTagOps.Edit(g, new[] { "Single" }, Array.Empty<string>(), new CutInfo(), new HashSet<string>()));
+        Assert.Throws<GvasException>(() => FactTagOps.Edit(g, new[] { "A.B" }, new[] { "A.B" }, new CutInfo(), new HashSet<string>()));
+        Assert.Contains("no story facts", Assert.Throws<GvasException>(() =>
+            FactTagOps.Edit(Save(), new[] { "A.B" }, Array.Empty<string>(), new CutInfo(), new HashSet<string>())).Message);
+    }
+
+    [Fact]
+    public void A_leftover_away_fact_is_one_of_a_hero_back_on_the_roster()
+    {
+        // B (Trick) is on the roster with an away fact left over; Luco is still away, so his is not a leftover (even though A, on
+        // the roster, is also a "Luco")
+        var tags = new[] { "Facts.States.Away.Trick", "Facts.States.Away.Luco" };
+        var g = Save(tags: tags);
+        Assert.Equal(new Dictionary<string, string> { ["Facts.States.Away.Trick"] = B }, FactTagOps.LeftoverAway(g, tags));
+        var g2 = new GvasFile(ReviveOps.ReturnAway(g, Luco, null, new CutInfo()).Data);
+        Assert.Equal(new[] { "Facts.States.Away.Trick" }, FactTagOps.Read(g2));            // returning Luco clears his own fact only
+        Assert.Single(FactTagOps.LeftoverAway(g2, FactTagOps.Read(g2)!));
+    }
+
+    [Fact]
+    public void A_fact_named_only_in_the_fact_list_is_named_nowhere_else()
+    {
+        var g = Save(tags: ArcTags);
+        Assert.False(FactTagOps.NamedElsewhere(g, "Facts.States.Away.Luco"));
+        Assert.False(FactTagOps.NamedElsewhere(g, "States.Away.Luco"));                  // part of a longer name is not a mention
+        Assert.True(FactTagOps.NamedElsewhere(g, "Char_Hero_Trick_Soldier_C"));           // any string property counts
+        Assert.Equal("Facts.States", FactTagOps.GroupOf("Facts.States.Away.Luco"));
+        Assert.Equal("Facts", FactTagOps.GroupOf("Facts"));
+    }
+
+    [Fact]
+    public void Queued_story_facts_become_one_action_after_the_others()
+    {
+        var p = new PendingChanges();
+        p.SetFact("Facts.B", false);
+        p.SetFact("Facts.A", true);
+        p.ToggleReturn("L");
+        Assert.Equal(3, p.ActionCount);
+        var actions = p.BuildActions(new UpgradeList());
+        var ft = Assert.IsType<SaveAction.EditFactTags>(actions.Last());
+        Assert.Equal(new[] { "Facts.A" }, ft.Add);
+        Assert.Equal(new[] { "Facts.B" }, ft.Remove);
+        p.SetFact("Facts.A", null); p.SetFact("Facts.B", null);
+        Assert.DoesNotContain(p.BuildActions(new UpgradeList()), a => a is SaveAction.EditFactTags);
     }
 
     [Theory]

@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using ZeroCompany.Core.Gvas;
 
 namespace ZeroCompany.Core.Actions;
@@ -62,10 +63,39 @@ public static class ReviveOps
     /// </summary>
     public static List<string> AwayGuids(GvasFile g) => OptionalList(g, "AwayCharacters");
 
+    /// <summary>The fact tag the game holds while a hero is away, e.g. <c>Facts.States.Away.Luco</c>.</summary>
+    public const string AwayFactPrefix = "Facts.States.Away.";
+    static readonly Regex HeroBody = new(@"^Char_Hero_([A-Za-z0-9]+)_", RegexOptions.Compiled);
+    static readonly Regex FirstWord = new(@"^(?:[A-Z]+(?![a-z])|[A-Z][a-z0-9]*)", RegexOptions.Compiled);
+
+    /// <summary>
+    /// The <c>Facts.States.Away.&lt;name&gt;</c> tag among <paramref name="tags"/> that belongs to <paramref name="guid"/>, or null.
+    /// The game names a hero by the first word of their class (<c>Luco</c> for <c>Char_Hero_LucoBronc_Sniper_C</c>, <c>HAWKS</c> for
+    /// <c>Char_Hero_HAWKS_Control_C</c>); the whole name (<c>LucoBronc</c>) is accepted too. Null unless exactly one tag fits.
+    /// </summary>
+    public static string? AwayFact(GvasFile g, string guid, IEnumerable<string> tags)
+    {
+        if (!MedbayOps.Characters(g).TryGetValue(guid.ToUpperInvariant(), out var wrapper)) return null;
+        var inner = g.Child(wrapper, "ArchiveBytes");
+        var cd = inner == null ? null : g.Child(inner, "CharacterData");
+        var cls = cd == null ? null : g.Child(cd, "CharacterClassName");
+        var m = cls == null ? null : HeroBody.Match(g.GetStr(cls));
+        if (m == null || !m.Success) return null;
+        var body = m.Groups[1].Value;
+        var first = FirstWord.Match(body).Value;
+        var fits = tags.Where(t => t.StartsWith(AwayFactPrefix, StringComparison.Ordinal)).Where(t =>
+        {
+            var name = t[AwayFactPrefix.Length..];
+            return name.Length > 0 && (name.Equals(first, StringComparison.OrdinalIgnoreCase) || name.Equals(body, StringComparison.OrdinalIgnoreCase));
+        }).Distinct().ToList();
+        return fits.Count == 1 ? fits[0] : null;
+    }
+
     /// <summary>
     /// Bring an away operator back to the roster: drop them from AwayCharacters and append them to Roster (and to
-    /// CharacterIDsToRecruitedTurns if they are somehow missing there). Nothing else differs between an away operator and a
-    /// rostered one; story facts of the arc that sent them away are left as they are.
+    /// CharacterIDsToRecruitedTurns if they are somehow missing there), and clear their <c>Facts.States.Away.&lt;name&gt;</c> fact
+    /// tag, as the game does when a hero comes back (without it the datapad about their leaving stays up). Other story facts of
+    /// the arc that sent them away, and the tutorial tag that marks it as read, are left as they are.
     /// </summary>
     public static GvasFile ReturnAway(GvasFile g, string guid, int? maxRoster, CutInfo cut)
     {
@@ -93,8 +123,25 @@ public static class ReviveOps
             cut.Prefixes.Add(PathKey.Of(GvasFile.PathOf(mp)));
             g = g.MapAppendRaw(mp, raw.Concat(BitConverter.GetBytes(turn)).ToArray());
         }
+        g = ClearAwayFact(g, guid, cut);
         cut.Returned.Add(guid);
         return g;
+    }
+
+    /// <summary>Drop the operator's away fact tag, if the save has fact tags in the expected layout and one fits.</summary>
+    static GvasFile ClearAwayFact(GvasFile g, string guid, CutInfo cut)
+    {
+        var node = CoilOps.FactTagsNode(g);
+        if (node == null) return g;
+        List<string> tags;
+        try { tags = CoilOps.ReadTags(g, node); }
+        catch (GvasException) { return g; }                    // an unexpected layout: leave the tags alone
+        var tag = AwayFact(g, guid, tags);
+        if (tag == null) return g;
+        var neu = tags.Where(t => t != tag).ToList();
+        cut.Prefixes.Add(PathKey.Of(GvasFile.PathOf(node)));
+        cut.FactTags = neu;
+        return g.ReplaceValue(node, CoilOps.EncodeTags(neu));
     }
 
     /// <summary>Bring <paramref name="guid"/> back from the fallen.</summary>

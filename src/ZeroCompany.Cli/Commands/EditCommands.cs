@@ -167,9 +167,10 @@ static class EditCommands
     static int Finish(CliArgs a, SaveEditor ed, List<string> queued, Options o)
     {
         var changes = ed.Preview();
+        if (!a.Json) foreach (var w in ed.Warnings) Console.Error.WriteLine("warning: " + w);
         if (!o.Write)
         {
-            if (a.Json) CliApp.WriteJson(new { written = false, save = ed.Entry.Name, queued, changes });
+            if (a.Json) CliApp.WriteJson(new { written = false, save = ed.Entry.Name, queued, changes, warnings = ed.Warnings });
             else
             {
                 Console.WriteLine($"{ed.Entry.Name}: {changes.Count} change(s) pending");
@@ -179,7 +180,7 @@ static class EditCommands
             return 0;
         }
         var res = ed.Apply(o.Copy, o.CopyName, o.Force);
-        if (a.Json) CliApp.WriteJson(new { written = true, save = ed.Entry.Name, file = res.Written, copy = res.Copy, count = res.Count, backup = res.Backup, queued, changes });
+        if (a.Json) CliApp.WriteJson(new { written = true, save = ed.Entry.Name, file = res.Written, copy = res.Copy, count = res.Count, backup = res.Backup, queued, changes, warnings = ed.Warnings });
         else
         {
             foreach (var c in changes) Console.WriteLine("  " + Line(c));

@@ -35,6 +35,9 @@ public sealed class SaveEditor
     public EditorSession Session { get; }
     public CatalogEntry Entry { get; }
     public OpenSave Save => Session.Current!;
+
+    /// <summary>Things worth a second look about what was queued (not errors: the edits stay queued).</summary>
+    public List<string> Warnings { get; } = new();
     public FieldCatalog Fields { get; }
     public PendingChanges Pending => Session.Pending;
     public IReadOnlyCollection<EditAction> Actions => _actions.Values;
@@ -288,6 +291,34 @@ public sealed class SaveEditor
             if (row.Count != 1) throw new ZcException(row.Count == 0 ? $"no active Coil upgrade '{a[0]}'" : $"'{a[0]}' matches {row.Count} Coil upgrades; use the id");
             var to = a[1].Equals("keep", StringComparison.OrdinalIgnoreCase) ? null : Choice("Coil state", a[1], new[] { ("Available", "Available"), ("Prevented", "Prevented") });
             p.SetCoil(row[0].Id, to); return $"Coil upgrade {row[0].Name}: {to ?? "keep"}";
+        });
+        Reg("fact", "fact <set|clear|keep> <fact|leftovers>", "set or clear a story fact (a flag the game checks; see zc save facts). A repair tool: the wrong change can make the game replay or skip part of the story. 'clear leftovers' clears the away facts of heroes back on the roster", a =>
+        {
+            var facts = Save.View.Facts;
+            if (!facts.Readable) throw new ZcException("this save has no story facts the editor can read");
+            var mode = Choice("fact change", a[0], new[] { ("set", "set"), ("clear", "clear"), ("keep", "keep") });
+            if (mode == "clear" && a[1].Equals("leftovers", StringComparison.OrdinalIgnoreCase))
+            {
+                var rows = facts.Set.Where(r => r.Leftover).ToList();
+                if (rows.Count == 0) throw new ZcException("no leftover story facts in this save");
+                foreach (var r in rows) p.SetFact(r.Tag, false);
+                return "clear " + string.Join(", ", rows.Select(r => r.Tag));
+            }
+            var have = facts.Set.FirstOrDefault(r => r.Tag.Equals(a[1], StringComparison.OrdinalIgnoreCase))?.Tag;
+            var tag = have ?? a[1];
+            switch (mode)
+            {
+                case "keep": p.SetFact(tag, null); return $"keep {tag} as saved";
+                case "clear":
+                    if (have == null) throw new ZcException($"'{a[1]}' is not set in this save (zc save facts <save> {a[1]})");
+                    p.SetFact(tag, false); return $"clear {tag}";
+                default:
+                    if (have != null) throw new ZcException($"{have} is already set");
+                    if (!FactTagOps.TagRx.IsMatch(tag)) throw new ZcException($"'{tag}' is not a fact name (dot-separated words, e.g. Facts.States.InRoster.Luco)");
+                    p.SetFact(tag, true);
+                    if (!FactTagOps.NamedElsewhere(Save.Gvas, tag)) Warnings.Add($"the save names {tag} nowhere else; check the spelling (the game also sets some facts it names nowhere)");
+                    return $"set {tag}";
+            }
         });
         Reg("operation-age", "operation-age <operation> <cycles>", "set how long a Holotable operation has been on offer", a =>
         {

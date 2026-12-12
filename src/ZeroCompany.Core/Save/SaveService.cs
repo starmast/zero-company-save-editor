@@ -500,6 +500,12 @@ public sealed class SaveService
                     coilDone = true;
                     g = RemoveCoil(g, rc.Changes, touched, cut);
                     break;
+                case SaveAction.EditFactTags ft:
+                    if (!seen.Add("facts")) throw new EditException("duplicate story facts action");
+                    if (ft.Add == null || ft.Remove == null || ft.Add.Count + ft.Remove.Count == 0) throw new EditException("no story facts to change");
+                    try { g = FactTagOps.Edit(g, ft.Add, ft.Remove, cut, touched); }
+                    catch (GvasException e) { throw new EditException($"Story facts: {e.Message}", e); }
+                    break;
                 case SaveAction.AddInventoryItem ai:
                     if (ai.Copies < 1 || ai.Copies > MaxItemCopies) throw new EditException($"copies must be 1 to {MaxItemCopies}");
                     if (!seen.Add("item" + ai.Asset)) throw new EditException("duplicate item action");

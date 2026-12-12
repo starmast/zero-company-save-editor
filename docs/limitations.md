@@ -50,9 +50,15 @@
   was built by comparing a fallen operator with the living roster, not from a save the game wrote itself. A returning operator
   has no bonds with anyone recruited after their death and none of the roster's permanent health progression, so their Health
   can read lower than the others'.
-- **Return to roster** (an operator the story sent away) only moves them from the save's away list to the roster; the facts of the
-  story arc that sent them away are left as they were, so that arc may still read as unfinished. It was built from a save where the
-  return task had finished without bringing the operator back, not from one the game wrote after a return.
+- **Return to roster** (an operator the story sent away) moves them from the save's away list to the roster and clears their
+  `Facts.States.Away.<name>` fact, as the game does when a hero comes back. The other facts of the story arc that sent them away are
+  left as they were, so that arc may still read as unfinished. It was built from a save where the return task had finished without
+  bringing the operator back, compared with another hero the game itself had brought back. A save returned with 1.5.2 keeps the
+  away fact (and the datapad about the operator leaving); Advanced > Story facts lists it as a leftover to clear.
+- **Story facts** are edited as plain flags. The editor does not know what each one does in the game, only which ones the save
+  mentions elsewhere, and it changes nothing that depends on a fact (an operation offered, a reward given, a mission unlocked).
+  Clearing or setting the wrong one can make the game replay or skip part of the story; keep the backup until you have played past
+  it. Facts with a number (such as Roster capacity) are the numeric fields elsewhere in Advanced.
 - Linux and macOS are less tested than Windows ([platforms.md](platforms.md)).
 
 ## Combat tab
