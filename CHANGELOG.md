@@ -5,6 +5,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+- **Bring back** said it records the current turn as the operator's recruited turn. It only does that when the save has none: an operator
+  recruited during the campaign keeps the turn they had. The text now says so. (Before 1.5.2, bringing back such an operator failed with
+  "verification failed: the recruited turns are not what was intended".)
+
 ## [1.5.3] - 2026-12-12
 
 ### Added
