@@ -211,8 +211,8 @@ public sealed partial class PersonnelViewModel : ScreenViewModel
         {
             _revive = new ToggleActionViewModel(_pending, () => _pending.Revives.Contains(op.Guid), () => _pending.ToggleRevive(op.Guid), "Bring back");
             ReviveToggle = _revive;
-            ReviveText = $"Puts {op.Name} back on the roster as the last operator, removes the death and injury effects, and records the current turn as their "
-                         + "recruited turn. Bonds with operators recruited after their death do not exist yet, and the roster's permanent health bonus is not added, so their Health can read lower." + FullRosterNote;
+            ReviveText = $"Puts {op.Name} back on the roster as the last operator and removes the death and injury effects. Their recruited turn stays as it was, or "
+                         + "becomes the current turn if the save has none. Bonds with operators recruited after their death do not exist yet, and the roster's permanent health bonus is not added, so their Health can read lower." + FullRosterNote;
         }
         if (op.Away)
         {

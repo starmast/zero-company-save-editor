@@ -7,12 +7,14 @@ namespace ZeroCompany.Core.Actions;
 /// Bringing a fallen operator back to the roster. A dead operator differs from a living one in a handful of places:
 /// <list type="bullet">
 /// <item>StrategyData.DeadCharacters lists them and StrategyData.CharacterIDsToDiedTurns has their death turn;</item>
-/// <item>they are absent from StrategyData.Roster and StrategyData.CharacterIDsToRecruitedTurns;</item>
+/// <item>they are absent from StrategyData.Roster;</item>
 /// <item>their saved effects contain <c>GE_ApplyDead</c> (and usually <c>GE_Injured</c>); a record with no saved effects at all has
 /// no effect list (the game leaves empty arrays out);</item>
 /// <item>StrategyData.NewlyDeadCharacters may still list them (deaths the game has not yet shown).</item>
 /// </list>
-/// Reviving reverses those. Everything else (bonds, focus, equipment, memorial statistics) is left alone.
+/// Reviving reverses those. An operator recruited during the campaign keeps their StrategyData.CharacterIDsToRecruitedTurns entry
+/// when they die, and it is left as it is; one without an entry (the tutorial operator) gets the current turn.
+/// Everything else (bonds, focus, equipment, memorial statistics) is left alone.
 /// </summary>
 public static class ReviveOps
 {

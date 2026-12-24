@@ -297,6 +297,81 @@ public class ServiceGuardTests : IDisposable
         Assert.Contains(fallen!, ReviveOps.DeadGuids(new GvasFile(SaveContainer.Load(File.ReadAllBytes(r.Path)).Gvas)));
     }
 
+    /// <summary>
+    /// An operator recruited during the campaign keeps their recruited turn when they die (the tutorial operator, the only fallen one in the
+    /// samples, never had one). Reviving them must leave that turn alone, not fail over it.
+    /// </summary>
+    [SkippableFact]
+    public void Reviving_an_operator_who_still_has_a_recruited_turn_keeps_that_turn()
+    {
+        var r = NewRig();
+        var fallen = r.Svc.Current!.View.Personnel.Memorial.FirstOrDefault()?.Guid;
+        Skip.If(fallen == null, "no fallen operator");
+        var c = SaveContainer.Load(File.ReadAllBytes(r.Path));
+        var g = new GvasFile(c.Gvas);
+        Assert.False(ReviveOps.RecruitedMap(g).ContainsKey(fallen!));
+        var dead = g.Child(g.StrategyDataOrNull()!, "DeadCharacters")!.Children!.First(e => g.GuidHex(e) == fallen);
+        g = g.MapAppendRaw(g.Child(g.StrategyDataOrNull()!, "CharacterIDsToRecruitedTurns")!,
+                           g.Slice(dead.Start, dead.End).Concat(BitConverter.GetBytes(3)).ToArray());
+        File.WriteAllBytes(r.Path, c.Rebuild(g.Data));
+        r.Svc.Open("t", r.Name);
+        var before = ReviveOps.RecruitedMap(r.Svc.Current!.Gvas);
+        Assert.Equal(3, before[fallen!]);
+        Assert.NotEqual(3, ReviveOps.StrategyTurn(r.Svc.Current.Gvas));
+
+        r.Svc.Apply(Array.Empty<FieldChange>(), force: true, actions: new SaveAction[] { new SaveAction.ReviveOperator(fallen!) });
+
+        var after = r.Svc.Current!.Gvas;
+        Assert.Equal(before, ReviveOps.RecruitedMap(after));                      // nothing added, nothing changed
+        Assert.Equal(fallen, ReviveOps.RosterOrder(after).Last());
+        Assert.DoesNotContain(fallen!, ReviveOps.DeadGuids(after));
+        Assert.DoesNotContain(fallen!, ReviveOps.DiedMap(after).Keys);
+    }
+
+    /// <summary>A save made soon after a death also lists the operator as newly dead.</summary>
+    [SkippableFact]
+    public void Reviving_a_recent_death_takes_them_off_the_newly_dead_list()
+    {
+        var r = NewRig();
+        var fallen = r.Svc.Current!.View.Personnel.Memorial.FirstOrDefault()?.Guid;
+        Skip.If(fallen == null, "no fallen operator");
+        var early = Repo.CombatSaveNamed("Hub_1_2.sav");
+        Skip.If(early == null, "no early sample save");
+        // the early sample has the list but no recruited turns yet; copy the list into the later sample
+        var from = new GvasFile(SaveContainer.Load(File.ReadAllBytes(early!)).Gvas);
+        Assert.Equal(ReviveOps.DeadGuids(from), ReviveOps.NewlyDeadGuids(from));                    // that is what the game wrote
+        var list = from.Child(from.StrategyDataOrNull()!, "NewlyDeadCharacters")!;
+        var c = SaveContainer.Load(File.ReadAllBytes(r.Path));
+        var g = new GvasFile(c.Gvas);
+        var sd = g.StrategyDataOrNull()!;
+        var dead = g.Child(sd, "DeadCharacters")!;
+        var id = g.Slice(dead.Children![0].Start, dead.Children[0].End);
+        g = g.ReplaceValue(sd, g.Slice(sd.ValueOffset, dead.End).Concat(from.Slice(list.Start, list.End)).Concat(g.Slice(dead.End, sd.End)).ToArray());
+        g = g.ArrayReplaceElement(g.Child(g.StrategyDataOrNull()!, "NewlyDeadCharacters")!, 0, id);
+        File.WriteAllBytes(r.Path, c.Rebuild(g.Data));
+        r.Svc.Open("t", r.Name);
+        Assert.Equal(new[] { fallen! }, ReviveOps.NewlyDeadGuids(r.Svc.Current!.Gvas));
+
+        r.Svc.Apply(Array.Empty<FieldChange>(), force: true, actions: new SaveAction[] { new SaveAction.ReviveOperator(fallen!) });
+
+        Assert.Empty(ReviveOps.NewlyDeadGuids(r.Svc.Current!.Gvas));
+        Assert.Empty(ReviveOps.DeadGuids(r.Svc.Current.Gvas));
+        Assert.Contains(fallen!, ReviveOps.RosterOrder(r.Svc.Current.Gvas));
+    }
+
+    [SkippableFact]
+    public void Reviving_an_operator_without_a_recruited_turn_records_the_current_one()
+    {
+        var r = NewRig();
+        var fallen = r.Svc.Current!.View.Personnel.Memorial.FirstOrDefault()?.Guid;
+        Skip.If(fallen == null, "no fallen operator");
+        var want = ReviveOps.RecruitedMap(r.Svc.Current.Gvas);
+        Assert.False(want.ContainsKey(fallen!));
+        want[fallen!] = ReviveOps.StrategyTurn(r.Svc.Current.Gvas);
+        r.Svc.Apply(Array.Empty<FieldChange>(), force: true, actions: new SaveAction[] { new SaveAction.ReviveOperator(fallen!) });
+        Assert.Equal(want, ReviveOps.RecruitedMap(r.Svc.Current!.Gvas));
+    }
+
     [SkippableFact]
     public void A_revived_operator_can_be_placed_in_the_roster_in_the_same_write()
     {
